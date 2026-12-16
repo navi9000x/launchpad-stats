@@ -47,7 +47,7 @@ section{margin-top:22px}
 <header>
 <h1>Launchpad scorecard: revenue vs market cap</h1>
 <p class="sub" id="sub">Loading the latest data…</p>
-<div class="meta"><span>Updated <b id="upd">…</b></span><a class="pill" id="checks-pill" href="#checks"><span class="dot" style="background:var(--dim)"></span>Data checks</a><span>Refreshes hourly</span><span>Made by <a href="https://x.com/navi9000x" target="_blank" rel="noopener" style="color:inherit;font-weight:600">@navi9000x</a></span><a href="https://pump.fun/u/navi9000x" target="_blank" rel="noopener" style="color:inherit">My trades on pump.fun &#8599;</a></div>
+<div class="meta"><span>Updated <b id="upd">…</b></span><a class="pill" id="checks-pill" href="#checks"><span class="dot" style="background:var(--dim)"></span>Data checks</a><span>Refreshes hourly</span><span>Made by <a href="https://x.com/navi9000x" target="_blank" rel="noopener" style="color:inherit;font-weight:600">@navi9000x</a></span></div>
 <div id="warn" hidden style="margin-top:14px;padding:12px 16px;border-radius:12px;background:#3B1D1D;border:1px solid #7F2D2D;color:#FECACA;font-size:14.5px"></div>
 </header>
 
@@ -95,12 +95,14 @@ section{margin-top:22px}
 .tabs button,.seg button{font:600 13.5px Inter,sans-serif;color:var(--mut);background:transparent;border:1px solid var(--line);border-radius:999px;padding:0 14px;min-height:36px;cursor:pointer}
 .tabs button[aria-pressed=true],.seg button[aria-pressed=true]{background:var(--ink);color:#18181B;border-color:var(--ink)}
 button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.dlb{font:600 13px Inter,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:0 14px;min-height:36px;cursor:pointer;flex:none}
+.dlb:hover{background:#2E2E33}.dlb:disabled{opacity:.6;cursor:wait}
 .ctrl{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin:14px 0 6px}
 .seg{display:flex;gap:6px;align-items:center}
 .chartbox{position:relative;height:clamp(280px,42vw,420px)}
 </style>
 <section class="card" id="trend">
-<h2>Trends</h2>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h2>Trends</h2><button type="button" class="dlb" id="dl-trend">Download PNG</button></div>
 <div class="cap" id="trend-cap">USD per day</div>
 <div class="ctrl">
 <div class="tabs" role="group" aria-label="Metric">
@@ -169,6 +171,7 @@ footer a{color:var(--mut)}
 
 <footer><span style="display:inline-flex;align-items:center;gap:8px"><img src="assets/pfp.jpg" alt="" width="22" height="22" style="border-radius:50%">Made by <a href="https://x.com/navi9000x" target="_blank" rel="noopener">@navi9000x</a></span><a href="https://pump.fun/u/navi9000x" target="_blank" rel="noopener">My pump.fun trades</a><a href="graphics.html">Post graphics</a><span id="ref-note"></span><a href="data/latest.json">Raw data (JSON)</a><a href="https://github.com/navi9000x/launchpad-stats">Source code</a></footer>
 </div>
+<script src="vendor/html-to-image.js"></script>
 <script src="vendor/chart.umd.min.js"></script>
 <script src="scorecard.js"></script>
 </body>

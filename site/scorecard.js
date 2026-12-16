@@ -80,7 +80,7 @@ function bars() {
   const panel = (title, cap, key, fmt) => {
     const rows = [...D.platforms].filter(p => p[key] != null).sort((a, b) => b[key] - a[key]);
     const mx = Math.max(...rows.map(p => p[key]));
-    return `<div class="card"><h2>${title}</h2><div class="cap">${cap}</div>` + rows.map(p =>
+    return `<div class="card bp" data-name="${esc(title)}"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><h2>${title}</h2><button type="button" class="dlb dl-panel" aria-label="Download ${esc(title)} as PNG">PNG</button></div><div class="cap">${cap}</div>` + rows.map(p =>
       `<div class="bl">${img(p, 22)}<span>${esc(p.name)}</span><div class="track"><div class="fill" style="width:${Math.max(p[key] / mx * 100, 1.5).toFixed(2)}%;background:${p.color}"></div></div><b>${fmt(p[key])}</b></div>`).join('') + '</div>';
   };
   $('bars').innerHTML =
@@ -108,7 +108,7 @@ function drawChart() {
     borderColor: p.color, backgroundColor: p.color, borderWidth: 2, pointRadius: n > 45 ? 0 : 2.5, pointHoverRadius: 4, tension: 0.2, spanGaps: false,
   }));
   const opts = {
-    responsive: true, maintainAspectRatio: false, animation: false,
+    responsive: true, maintainAspectRatio: false, animation: false, devicePixelRatio: Math.max(2, window.devicePixelRatio || 1),
     interaction: {mode: 'index', intersect: false},
     plugins: {
       legend: {position: 'bottom', labels: {color: '#D4D4D8', boxWidth: 12, boxHeight: 12, useBorderRadius: true, borderRadius: 3, padding: 16, font: {family: 'Inter', size: 13}}},
@@ -180,10 +180,56 @@ function meth() {
 <p><b>Not included:</b> trading volume. Volume definitions differ too much between platforms and pools to compare fairly, so this page tracks revenue only.</p>`;
 }
 
+// ---------- PNG export ----------
+const SITE = 'navi9000x.github.io/launchpad-stats';
+function save(url, name) {
+  const a = document.createElement('a');
+  a.href = url; a.download = name.replace(/[^A-Za-z0-9 ._-]/g, ' ').replace(/\s+/g, ' ').trim() + '.png';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+const stamp = () => `${D.window.start} to ${D.window.end}`;
+async function exportTrend(btn) {
+  const src = chart.canvas, s = src.width / src.clientWidth;
+  const pad = 28 * s, head = 74 * s, foot = 40 * s;
+  const c = document.createElement('canvas');
+  c.width = src.width + pad * 2; c.height = src.height + head + foot + pad;
+  const g = c.getContext('2d');
+  g.fillStyle = '#232326'; g.fillRect(0, 0, c.width, c.height);
+  const label = document.querySelector('[data-m][aria-pressed=true]').textContent;
+  const rng = document.querySelector('[data-r][aria-pressed=true]').textContent;
+  g.fillStyle = '#F4F4F5'; g.font = `700 ${22 * s}px Inter, sans-serif`; g.textBaseline = 'top';
+  g.fillText(`Launchpad ${label.toLowerCase()} · ${rng}`, pad, pad);
+  g.fillStyle = '#A1A1AA'; g.font = `500 ${14 * s}px Inter, sans-serif`;
+  g.fillText($('trend-cap').textContent + ` · data through ${dS(D.axis[D.axis.length - 1])} ${D.axis[D.axis.length - 1].slice(0, 4)} (UTC)`, pad, pad + 32 * s);
+  g.drawImage(src, pad, head);
+  g.fillStyle = '#A1A1AA'; g.font = `600 ${14 * s}px Inter, sans-serif`;
+  g.fillText(`@navi9000x · ${SITE}`, pad, head + src.height + 12 * s);
+  save(c.toDataURL('image/png'), `Launchpad ${label} ${rng} ${D.axis[D.axis.length - 1]}`);
+}
+async function exportPanel(panel) {
+  const btn = panel.querySelector('.dl-panel');
+  const credit = document.createElement('div');
+  credit.className = 'cap'; credit.style.marginTop = '14px'; credit.style.fontWeight = '600';
+  credit.textContent = `${range(D.window.start, D.window.end)} (UTC) · @navi9000x · ${SITE}`;
+  btn.style.visibility = 'hidden'; panel.appendChild(credit);
+  try {
+    await document.fonts.ready;
+    const url = await htmlToImage.toPng(panel, {pixelRatio: 2, backgroundColor: '#232326'});
+    save(url, `Launchpad ${panel.dataset.name} ${stamp()}`);
+  } finally { credit.remove(); btn.style.visibility = ''; }
+}
+
 function render() { changes(); growth(); const r = D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + p.ticker); $('ref-note').textContent = r.length ? `${r.join(', ')} buy link is a referral link.` : ''; header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !D) return;
+  if (b.id === 'dl-trend' || b.classList.contains('dl-panel')) {
+    const old = b.textContent; b.disabled = true; b.textContent = '…';
+    (b.id === 'dl-trend' ? exportTrend(b) : exportPanel(b.closest('.bp')))
+      .catch(err => { console.error(err); b.textContent = 'Failed'; setTimeout(() => (b.textContent = old), 2000); })
+      .finally(() => { b.disabled = false; if (b.textContent === '…') b.textContent = old; });
+    return;
+  }
   if (b.dataset.m) { ui.m = b.dataset.m; document.querySelectorAll('[data-m]').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); }
   if (b.dataset.r) { ui.r = +b.dataset.r; document.querySelectorAll('[data-r]').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); }
   if (b.id === 'log') { ui.log = !ui.log; b.setAttribute('aria-pressed', ui.log); drawChart(); }
