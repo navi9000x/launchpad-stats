@@ -73,8 +73,8 @@ def fake_get(url, kind='json', tries=3, headers=None):
                           {'mint': 'S1', 'symbol': 'ODALL', 'name': 'Odall', 'volume24hUsd': 100.0},
                           {'mint': 'S2', 'symbol': 'SKY', 'name': 'Sky', 'volume24hUsd': 500.0}]}
     if 'ponsfamily.com/api/launches' in url:
-        return {'items': [{'address': '0xAAA', 'symbol': 'NOVA', 'name': 'Nova', 'volumeUsd': 390.0},
-                          {'address': ADDR['pons'], 'symbol': 'PONS', 'name': 'Pons', 'volumeUsd': 258.0}]}
+        return {'items': [{'address': '0xAAA', 'symbol': 'NOVA', 'name': 'Nova', 'volumeUsd': 40429231.5, 'rankedVolumeUsd': 390.0},
+                          {'address': ADDR['pons'], 'symbol': 'PONS', 'name': 'Pons', 'volumeUsd': 230450497.0, 'rankedVolumeUsd': 258.0}]}
     if 'montramarkets.xyz/api/tokens' in url:
         return {'tokens': [{'address': ADDR['montra'], 'symbol': 'MONTRA', 'name': 'Montra', 'volume24hUsd': 270.0},
                            {'address': '0xBBB', 'symbol': 'TROY', 'name': 'Troy', 'volume24hUsd': 160.0}]}
@@ -249,6 +249,7 @@ assert T['stonkfun']['coins'][0]['share24'] is None and T['stonkfun']['coins'][0
 e = T['etchy']['coins'][0]
 assert e['symbol'] == 'BROK' and e['v24'] == 24000.0 and e['v7'] == 168000.0 and abs(e['share24'] - 0.24) < 1e-9
 assert T['etchy']['coins'][1]['platform'] is True and T['pons']['coins'][1]['platform'] is True
+assert [c['v24'] for c in T['pons']['coins']] == [390.0, 258.0]      # 24h field, not all-time
 assert abs(T['montra']['coins'][0]['share24'] - 0.27) < 1e-9 and T['montra']['pad7'] is None
 start = Frozen.NOW
 plats = json.load(open(collect.CONFIG))['platforms']

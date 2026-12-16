@@ -155,7 +155,7 @@ function topCoins() {
   const rows = [...t.coins].filter(c => c[key] != null).sort((a, b) => b[key] - a[key]).slice(0, 4);
   const anyShare = t.coins.some(c => c[sk] != null);
   let h = `<thead><tr><th>#</th><th>Coin</th><th>Volume, ${key === 'v24' ? '24h' : '7 days'}</th>${anyShare ? '<th>Share of pad volume</th>' : ''}</tr></thead><tbody>`;
-  h += rows.map((c, i) => `<tr style="--c:${p.color}"><td>${i + 1}</td><td><span class="sym">$${esc(c.symbol)}</span><span class="nm">${esc(c.name)}</span>${c.platform ? '<span class="badge b-wait">platform token</span>' : ''}</td><td>${short(c[key])}</td>${anyShare ? `<td>${c[sk] == null ? 'n/a' : (c[sk] * 100).toFixed(1) + '%'}${c[sk] != null ? `<span class="sharebar"><i style="width:${Math.min(c[sk] * 100, 100).toFixed(1)}%"></i></span>` : ''}</td>` : ''}</tr>`).join('');
+  h += rows.map((c, i) => `<tr style="--c:${p.color}"><td>${i + 1}</td><td><span class="sym">$${esc(c.symbol)}</span>${rows.filter(r => r.symbol === c.symbol).length > 1 ? `<span class="nm">(${esc(c.short || '')})</span>` : ''}<span class="nm">${esc(c.name)}</span>${c.platform ? '<span class="badge b-wait">platform token</span>' : ''}</td><td>${short(c[key])}</td>${anyShare ? `<td>${c[sk] == null ? 'n/a' : (c[sk] * 100).toFixed(1) + '%'}${c[sk] != null ? `<span class="sharebar"><i style="width:${Math.min(c[sk] * 100, 100).toFixed(1)}%"></i></span>` : ''}</td>` : ''}</tr>`).join('');
   if (!rows.length) h += `<tr><td></td><td colspan="3" class="pend">7-day figures are still building: the site records each coin's 24h volume every hour and needs a full week of records.</td></tr>`;
   $('topcoins').innerHTML = h + '</tbody>';
   const asOf = t.asOf ? ctTime(new Date(t.asOf).getTime() / 1000) : 'n/a';

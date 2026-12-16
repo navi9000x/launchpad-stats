@@ -298,7 +298,8 @@ def coins_stonkfun(p):
 
 def coins_pons(p):
     items = get('https://ponsfamily.com/api/launches?sort=volume24h&limit=12')['items']
-    return [{'id': x['address'].lower(), 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': float(x.get('volumeUsd') or 0),
+    # With sort=volume24h, PONS puts the 24h figure in rankedVolumeUsd (volumeUsd is all-time there).
+    return [{'id': x['address'].lower(), 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': float(x.get('rankedVolumeUsd') or 0),
              'platform': x['address'].lower() == p['contract']['address'].lower()} for x in items]
 
 
@@ -385,6 +386,7 @@ def update_top_coins(platforms, now, prev_top, checks):
         for c in coins:
             v7 = c.get('v7') if t == 'etchy' else tile7(h['coins'].get(c['id'], {}), now)
             rows.append({'symbol': c['symbol'], 'name': c['name'], 'platform': c['platform'], 'v24': round(c['v24'], 2),
+                         'short': c['id'][:4] + '…' + c['id'][-4:],
                          'v7': None if v7 is None else round(v7, 2),
                          'share24': c['v24'] / pad24 if pad24 else None,
                          'share7': v7 / pad7 if (v7 is not None and pad7) else None})
