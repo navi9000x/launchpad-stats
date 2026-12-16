@@ -27,6 +27,10 @@ PATTERNS = {
     'Email address': r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}',
 }
 ALLOWED_EMAIL = re.compile(r'@users\.noreply\.github\.com$')
+# Public, non-secret IDs that are meant to sit in the page source.
+ALLOWED_VALUES = {
+    '91ac111f5d6b4836a746a7597059395a',   # Cloudflare Web Analytics site token (public beacon ID)
+}
 
 
 def files():
@@ -51,6 +55,8 @@ def main():
         for name, pat in PATTERNS.items():
             for m in re.finditer(pat, text):
                 if name == 'Email address' and ALLOWED_EMAIL.search(m.group(0)):
+                    continue
+                if any(v in m.group(0) for v in ALLOWED_VALUES):
                     continue
                 line = text.count('\n', 0, m.start()) + 1
                 problems.append(f'{f}:{line}: looks like {name.lower()}')
