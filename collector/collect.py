@@ -20,6 +20,7 @@ import time
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # for solana_meta
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, 'collector', 'platforms.json')
 OUT = os.path.join(ROOT, 'site', 'data', 'latest.json')
@@ -352,30 +353,113 @@ PAD24 = {'etchy': pad24_etchy, 'montra': pad24_montra}
 COIN_SRC = {'etchy': 'etchy.fun (hourly candles)', 'stonkfun': 'stonkfun.xyz pools', 'pons': 'ponsfamily.com launches', 'montra': 'montramarkets.xyz tokens'}
 
 
-def coin_image(cid, url):
-    """Download a coin's image once into site/coins/ and return its site path.
-    Only raster images up to 400 KB; anything else gets no image."""
+SOL_RPC = 'https://solana-rpc.publicnode.com'
+DEX_CHAIN = {'solana': 'solana', 'robinhood': 'robinhood', 'elysium': 'elysium'}
+CG_PLATFORM = {'solana': 'solana', 'robinhood': 'robinhood', 'elysium': 'elysium-kinetiq'}
+LOGO_RETRY_H = 24       # a coin with no logo found is retried at most once a day
+LOGO_KEEP_DAYS = 60     # logo files unused this long are removed
+
+
+def ipfs_http(u):
+    u = (u or '').strip()
+    if u.startswith('ipfs://'):
+        u = 'https://ipfs.io/ipfs/' + u[7:].removeprefix('ipfs/')
+    return u if u.startswith('https://') else ''
+
+
+def fetch_bytes(url, limit, accept='*/*'):
+    req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': accept})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        ctype = (r.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+        return ctype, r.read(limit + 1)
+
+
+def onchain_solana_image(mint):
+    """Image URL from the token's own metadata: Token-2022 metadata extension on
+    the mint, else the Metaplex metadata account; then the image in its JSON."""
+    import solana_meta as sm
+
+    def rpc(method, params):
+        body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}).encode()
+        req = urllib.request.Request(SOL_RPC, data=body, headers={'Content-Type': 'application/json', 'User-Agent': UA})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read())['result']['value']
+    uri = ''
+    v = rpc('getAccountInfo', [mint, {'encoding': 'jsonParsed'}])
+    info = (((v or {}).get('data') or {}).get('parsed') or {}).get('info') or {} if isinstance((v or {}).get('data'), dict) else {}
+    for e in info.get('extensions') or []:
+        if e.get('extension') == 'tokenMetadata':
+            uri = (e.get('state') or {}).get('uri') or ''
+    if not uri:
+        m = rpc('getAccountInfo', [sm.metadata_pda(mint), {'encoding': 'base64'}])
+        if m and m.get('owner') == sm.METADATA_PROGRAM:
+            uri = sm.parse_metadata(m['data'][0])['uri']
+    uri = ipfs_http(uri)
+    if not uri:
+        return ''
+    ctype, body = fetch_bytes(uri, 200_000, 'application/json,*/*')
+    if ctype in IMG_TYPES:          # some tokens point the uri straight at the image
+        return uri
+    return ipfs_http(json.loads(body.decode('utf-8', 'replace')).get('image') or '')
+
+
+def dexscreener_image(address):
+    j = get('https://api.dexscreener.com/latest/dex/tokens/' + address, tries=1)
+    for x in j.get('pairs') or []:
+        if x['baseToken']['address'].lower() == address.lower() and (x.get('info') or {}).get('imageUrl'):
+            return x['info']['imageUrl']
+    return ''
+
+
+def coingecko_image(chain, address):
+    plat = CG_PLATFORM.get(chain)
+    if not plat:
+        return ''
+    j = cg(f'/coins/{plat}/contract/{address}')
+    return ((j.get('image') or {}).get('large') or '')
+
+
+def coin_image(cid, url, chain=None, address=None, logos=None, today=None):
+    """Logo for a coin, looked up once per contract address and kept in site/coins/.
+    Order: the token's on-chain metadata (Solana), the launchpad's image,
+    DexScreener, CoinGecko. Only PNG/JPG/WebP/GIF under 400 KB are kept."""
     import hashlib
-    if not url or not url.startswith('https://'):
-        return None
+    logos = {} if logos is None else logos
+    today = today or dt.date.today().isoformat()
     base = hashlib.sha1(cid.encode()).hexdigest()[:16]
     os.makedirs(COIN_IMG_DIR, exist_ok=True)
+    ent = logos.setdefault(cid, {})
     for ext in set(IMG_TYPES.values()):
         if os.path.exists(os.path.join(COIN_IMG_DIR, base + ext)):
+            ent['used'] = today
             return f'coins/{base}{ext}'
-    try:
-        req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'image/*'})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            ctype = (r.headers.get('Content-Type') or '').split(';')[0].strip().lower()
-            body = r.read(IMG_MAX + 1)
-    except Exception:  # noqa: BLE001
-        return None
-    ext = IMG_TYPES.get(ctype)
-    if not ext or len(body) > IMG_MAX or len(body) < 100:
-        return None
-    with open(os.path.join(COIN_IMG_DIR, base + ext), 'wb') as fh:
-        fh.write(body)
-    return f'coins/{base}{ext}'
+    if ent.get('tried'):
+        last = dt.datetime.fromisoformat(ent['tried'])
+        if (dt.datetime.now(dt.timezone.utc) - last).total_seconds() < LOGO_RETRY_H * 3600:
+            return None
+    ent['tried'] = dt.datetime.now(dt.timezone.utc).isoformat()
+    sources = []
+    if chain == 'solana' and address:
+        sources.append(('onchain', lambda: onchain_solana_image(address)))
+    sources.append(('launchpad', lambda: url or ''))
+    if address and chain in DEX_CHAIN:
+        sources.append(('dexscreener', lambda: dexscreener_image(address)))
+        sources.append(('coingecko', lambda: coingecko_image(chain, address)))
+    for name, fn in sources:
+        try:
+            src = ipfs_http(fn())
+            if not src:
+                continue
+            ctype, body = fetch_bytes(src, IMG_MAX, 'image/*')
+        except Exception:  # noqa: BLE001
+            continue
+        ext = IMG_TYPES.get(ctype)
+        if ext and 100 <= len(body) <= IMG_MAX:
+            with open(os.path.join(COIN_IMG_DIR, base + ext), 'wb') as fh:
+                fh.write(body)
+            ent.update({'src': name, 'used': today})
+            return f'coins/{base}{ext}'
+    return None
 
 
 def tile7(series, now):
@@ -447,18 +531,30 @@ def update_top_coins(platforms, now, prev_top, checks):
             v7 = c.get('v7') if t == 'etchy' else tile7(h['coins'].get(c['id'], {}), now)
             addr = c.get('address') or ''
             rows.append({'symbol': c['symbol'], 'name': c['name'], 'platform': c['platform'], 'v24': round(c['v24'], 2),
-                         'img': coin_image(c['id'], c.get('image')),
+                         'img': coin_image(c['id'], c.get('image'), (p.get('contract') or {}).get('chain'), c.get('address'),
+                                           hist.setdefault('logos', {}), now.date().isoformat()),
                          'url': 'https://pump.fun/coin/' + addr if re.fullmatch(r'[A-Za-z0-9]{32,44}|0x[0-9a-fA-F]{40}', addr) else None,
                          'short': c['id'][:4] + '…' + c['id'][-4:],
                          'v7': None if v7 is None else round(v7, 2),
                          'share24': c['v24'] / pad24 if pad24 else None,
                          'share7': v7 / pad7 if (v7 is not None and pad7) else None})
         out[pid] = {'asOf': h.get('last'), 'source': COIN_SRC[t], 'pad24': pad24, 'pad7': pad7, 'coins': rows}
-    used = {r['img'].split('/')[-1] for t in out.values() for r in t['coins'] if r.get('img')}
+    # Keep each address's logo; only remove files no list has used for LOGO_KEEP_DAYS.
+    import hashlib
+    logos = hist.setdefault('logos', {})
+    old = (now.date() - dt.timedelta(days=LOGO_KEEP_DAYS)).isoformat()
+    for cid in [k for k, v in logos.items() if (v.get('used') or v.get('tried', '')[:10]) < old]:
+        base = hashlib.sha1(cid.encode()).hexdigest()[:16]
+        for ext in set(IMG_TYPES.values()):
+            f = os.path.join(COIN_IMG_DIR, base + ext)
+            if os.path.exists(f):
+                os.remove(f)
+        del logos[cid]
+    known = {hashlib.sha1(cid.encode()).hexdigest()[:16] for cid in logos}
     if os.path.isdir(COIN_IMG_DIR):
         for f in os.listdir(COIN_IMG_DIR):
-            if f not in used and not f.startswith('.'):
-                os.remove(os.path.join(COIN_IMG_DIR, f))
+            if not f.startswith('.') and f.split('.')[0] not in known:
+                os.remove(os.path.join(COIN_IMG_DIR, f))     # files from before the address cache
     os.makedirs(os.path.dirname(COIN_FILE), exist_ok=True)
     tmp = COIN_FILE + '.tmp'
     with open(tmp, 'w') as fh:

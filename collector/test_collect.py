@@ -117,6 +117,9 @@ class Frozen(dt.datetime):
 
 collect.dt.datetime = Frozen
 collect.get = fake_get
+def _offline(*a, **k):
+    raise RuntimeError('tests are offline')
+collect.urllib.request.urlopen = _offline
 
 def run(tmp, override=None, keep=False):
     STATE['override'] = override or {}
@@ -292,6 +295,42 @@ assert collect.coin_image('abc', 'https://x.test/a.png').startswith('coins/') an
 n = len(served); collect.coin_image('abc', 'https://x.test/a.png'); assert len(served) == n      # cached, no refetch
 assert collect.coin_image('big', 'https://x.test/big.png') is None and collect.coin_image('s', 'https://x.test/svg') is None
 assert collect.coin_image('h', 'http://x.test/a.png') is None and collect.coin_image('e', '') is None
+# on-chain first for Solana: Token-2022 metadata extension -> JSON -> image
+import base64 as _b64
+calls = []
+def fake_chain(req, timeout=0):
+    u = req.full_url; calls.append(u)
+    if 'publicnode' in u:
+        body = json.loads(req.data)
+        if body['params'][1]['encoding'] == 'jsonParsed':
+            return FakeResp(json.dumps({'result': {'value': {'data': {'parsed': {'info': {'extensions': [
+                {'extension': 'tokenMetadata', 'state': {'uri': 'ipfs://bafyMETA'}}]}}}}}}).encode(), 'application/json')
+    if u == 'https://ipfs.io/ipfs/bafyMETA':
+        return FakeResp(json.dumps({'image': 'ipfs://bafyIMG'}).encode(), 'application/json')
+    if u == 'https://ipfs.io/ipfs/bafyIMG':
+        return FakeResp(b'\x89PNG' + b'1' * 300, 'image/png')
+    raise RuntimeError('unexpected ' + u)
+collect.urllib.request.urlopen = fake_chain
+logos = {}
+p1 = collect.coin_image('MintA', 'https://launchpad.test/x.png', 'solana', 'MintA', logos, '2026-12-15')
+assert p1 and logos['MintA']['src'] == 'onchain' and not any('launchpad.test' in c for c in calls), (p1, logos, calls)
+# classic mint without the extension falls back to the launchpad image; nothing found -> retried at most daily
+def fake_none(req, timeout=0):
+    u = req.full_url; calls.append(u)
+    if 'publicnode' in u:
+        return FakeResp(json.dumps({'result': {'value': None}}).encode(), 'application/json')
+    if 'launchpad.test/y.png' in u:
+        return FakeResp(b'\x89PNG' + b'2' * 300, 'image/png')
+    raise RuntimeError('down')
+collect.urllib.request.urlopen = fake_none
+collect.get = lambda *a, **k: (_ for _ in ()).throw(RuntimeError('no dex'))
+p2 = collect.coin_image('MintB', 'https://launchpad.test/y.png', 'solana', 'MintB', logos, '2026-12-15')
+assert p2 and logos['MintB']['src'] == 'launchpad'
+n = len(calls)
+assert collect.coin_image('MintC', '', 'solana', 'MintC', logos, '2026-12-15') is None
+m = len(calls)
+assert collect.coin_image('MintC', '', 'solana', 'MintC', logos, '2026-12-15') is None and len(calls) == m   # no retry within 24h
+collect.get = fake_get
 collect.urllib.request.urlopen = real_open
 T = run(tmp)['topCoins']
 assert T['etchy']['coins'][0]['url'] == 'https://pump.fun/coin/M1' or T['etchy']['coins'][0]['url'] is None
