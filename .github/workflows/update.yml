@@ -22,7 +22,11 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     steps:
+      # Always start from the newest main, not the commit that triggered the run,
+      # so a run queued behind another never works from older data files.
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-python@v5
         with:
@@ -45,10 +49,21 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add site/data/latest.json site/data/mcap_history.json site/data/coin_history.json site/coins
-          git diff --cached --quiet || git commit -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC"
-          git pull --rebase --autostash origin main
-          git push
+          # Keep this run's fresh data aside, then lay it on top of the newest main and push.
+          # Retries cover the rare case where something else pushed in the meantime.
+          rm -rf /tmp/fresh && mkdir -p /tmp/fresh && cp -a site/data site/coins /tmp/fresh/
+          for i in 1 2 3; do
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            cp -a /tmp/fresh/data/. site/data/
+            rsync -a --delete /tmp/fresh/coins/ site/coins/
+            git add site/data/latest.json site/data/mcap_history.json site/data/coin_history.json site/coins
+            git diff --cached --quiet && exit 0
+            git commit -q -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC"
+            git push -q origin HEAD:main && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
 
       - name: Version script URLs so visitors never mix old scripts with a new page
         run: sed -i -E "s#(scorecard|graphics)\.js\"#\1.js?v=${GITHUB_SHA::8}\"#" site/index.html site/graphics.html
