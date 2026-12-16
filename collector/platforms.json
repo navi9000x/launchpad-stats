@@ -1,0 +1,53 @@
+{
+  "_help": "One entry per launchpad. To add one: pick a revenue source (most launchpads are on DefiLlama: find the slug at defillama.com/fees), its CoinGecko id, its token contract for the DexScreener price check, add a logo at site/assets/logo_<id>.png, and push. Colors should be distinct from the others.",
+  "platforms": [
+    {
+      "id": "etchy",
+      "name": "Etchy",
+      "ticker": "ETCHY",
+      "chain": "Solana + BTC Runes",
+      "color": "#F97316",
+      "revenue": {"type": "etchy", "label": "Etchy's own fee share", "site": "etchy.fun/revenue"},
+      "historyComplete": true,
+      "coingecko": "etchy",
+      "contract": {"chain": "solana", "address": "GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH"}
+    },
+    {
+      "id": "stonkfun",
+      "name": "StonkFun",
+      "ticker": "STONK",
+      "chain": "Solana",
+      "color": "#3B82F6",
+      "revenue": {"type": "defillama", "slugs": ["stonkfun"], "label": "Platform revenue after creator and reward payouts", "site": "DefiLlama (stonkfun)"},
+      "crosscheck": {"type": "stonkfun_gross_vs_llama_fees"},
+      "supplyCheck": {"type": "stonkfun_burn", "initialSupply": 1000000000},
+      "historyComplete": true,
+      "coingecko": "stonk-3",
+      "contract": {"chain": "solana", "address": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx"}
+    },
+    {
+      "id": "pons",
+      "name": "PONS",
+      "ticker": "PONS",
+      "chain": "Robinhood Chain",
+      "color": "#22C55E",
+      "revenue": {"type": "pons", "label": "Protocol revenue", "site": "ponsfamily.com/analytics"},
+      "crosscheck": {"type": "defillama_revenue", "slugs": ["pons-v1", "pons-v2", "pons-v3"], "tolerance": 0.10},
+      "historyComplete": true,
+      "coingecko": "pons",
+      "contract": {"chain": "robinhood", "address": "0x39dbed3a2bd333467115de45665cc57f813c4571"}
+    },
+    {
+      "id": "montra",
+      "name": "Montra",
+      "ticker": "MONTRA",
+      "chain": "Elysium",
+      "color": "#A78BFA",
+      "revenue": {"type": "defillama", "slugs": ["montra"], "label": "Protocol revenue", "site": "DefiLlama (montra)"},
+      "crosscheck": {"type": "llama_revenue_le_fees"},
+      "historyComplete": true,
+      "coingecko": "montra",
+      "contract": {"chain": "elysium", "address": "0x063f7cc5339f92a5fd7baf3d22233044fda1f327"}
+    }
+  ]
+}

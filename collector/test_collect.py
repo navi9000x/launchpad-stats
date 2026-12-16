@@ -1,5 +1,6 @@
-"""Offline test: feed the collector the Dec 2026 figures in each API's real
-response format and check it reproduces the numbers we posted for Dec 8-14."""
+"""Offline tests for collect.py. Feeds each source in its real response format
+and checks the figures, the window logic, fallbacks and the cross-checks."""
+import copy
 import datetime as dt
 import json
 import os
@@ -9,103 +10,168 @@ import tempfile
 sys.path.insert(0, os.path.dirname(__file__))
 import collect  # noqa: E402
 
-days = [f'2026-12-{d:02d}' for d in range(1, 15)]
+collect.SLEEP = lambda s: None
+DAYS = [f'2026-12-{d:02d}' for d in range(1, 15)]
+EARLY = [f'2026-11-{d:02d}' for d in range(1, 31)]
 ts = lambda d: int(dt.datetime.fromisoformat(d).replace(tzinfo=dt.timezone.utc).timestamp())  # noqa: E731
 
-def spread(total, known_tail):
-    rest = total - sum(known_tail)
-    n = 7 - len(known_tail)
-    return [rest / n] * n + known_tail
+def spread(total, tail):
+    n = 7 - len(tail)
+    return [(total - sum(tail)) / n] * n + tail
 
 ETCHY = [238, 402, 1931, 6136, 9484, 8052, 37354, 30388, 12931, 35206, 52096, 23065, 33604, 55925]
-STONK = [139750, 152848, 230021, 78431, 43130, 34687, 39197, 57427, 29611, 47645, 38819, 43943, 43195, 41907]
+STONK_REV = spread(600000, [36000]) + [45253, 29492, 47817, 34522, 39233, 31387, 36631]     # DefiLlama net
+STONK_FEES = [v * 1.14 for v in STONK_REV]                                               # DefiLlama gross
+STONK_SITE = [v * 1.005 for v in STONK_FEES]                                             # stonkfun.xyz gross
 PONS = spread(92446, [10336]) + [15743, 17574, 16352, 15653, 15633, 12435, 18944]
+PONS_LLAMA = [v * 0.975 for v in PONS]
 MONTRA = spread(478973, [35862]) + [28659, 22848, 12613, 9663, 6205, 4113, 6101]
-# earlier history so "record" detection has something to compare against
-EARLY = [f'2026-11-{d:02d}' for d in range(20, 31)]
+MC = {'etchy': 5615825, 'stonk-3': 41034874, 'pons': 89473471, 'montra': 8677638}
+PRICE = {'etchy': 0.0065, 'stonk-3': 0.0543, 'pons': 0.134, 'montra': 0.0100}
+ADDR = {'etchy': 'GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH', 'stonk-3': '6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx',
+        'pons': '0x39dBED3a2bd333467115dE45665cC57F813C4571', 'montra': '0x063F7Cc5339f92a5FD7BaF3D22233044FdA1F327'}
 
-def fake_get(url, kind='json', tries=3):
-    if 'etchy.fun' in url:
-        rows = [{'d': d, 'revenueUsd': 100.0} for d in EARLY] + [{'d': d, 'revenueUsd': v} for d, v in zip(days, ETCHY)]
-        rows.append({'d': '2026-12-15', 'revenueUsd': 900.0})  # partial day must be ignored
-        return {'readAt': 'x', 'totals': {}, 'days': rows}
-    if 'stonkfun.xyz' in url:
-        out = []
-        for d, v in zip(days, STONK):
-            q = round(v * 0.1, 2)
-            out.append({'date': d, 'revenueUsd': v - q, 'stonkQuoteRevenueUsd': q, 'feeIncomeUsd': v})
-        return {'days': list(reversed(out)), 'page': {'nextCursor': None}}
+def chart(vals, days=DAYS, early=10.0):
+    return {'totalDataChart': [[ts(d), early] for d in EARLY] + [[ts(d), v] for d, v in zip(days, vals)]}
+
+STATE = {}
+
+def fake_get(url, kind='json', tries=3, headers=None):
+    o = STATE.get('override', {})
+    for k, v in o.items():
+        if k in url:
+            if isinstance(v, Exception):
+                raise v
+            return v
+    if 'api.etchy.fun' in url:
+        rows = [{'d': d, 'revenueUsd': 100.0} for d in EARLY] + [{'d': d, 'revenueUsd': v} for d, v in zip(DAYS, ETCHY)]
+        rows.append({'d': '2026-12-15', 'revenueUsd': 900.0})
+        return {'totals': {'revenueUsd': sum(r['revenueUsd'] for r in rows)}, 'days': rows}
+    if 'llama.fi/summary/fees/stonkfun' in url:
+        return chart(STONK_FEES if 'dailyFees' in url else STONK_REV)
+    if 'llama.fi/summary/fees/pons-v' in url:
+        share = {'pons-v1': 0.1, 'pons-v2': 0.6, 'pons-v3': 0.3}[url.split('/fees/')[1].split('?')[0]]
+        return chart([v * share for v in PONS_LLAMA], early=10.0 * share)
+    if 'llama.fi/summary/fees/montra' in url:
+        return chart([v * 1.6 for v in MONTRA] if 'dailyFees' in url else MONTRA)
+    if 'stonkfun.xyz/api/v2/revenue/daily' in url:
+        return {'days': [{'date': d, 'feeIncomeUsd': v, 'revenueUsd': v * 0.9, 'stonkQuoteRevenueUsd': v * 0.1}
+                         for d, v in zip(DAYS, STONK_SITE)], 'page': {'nextCursor': None}}
+    if 'stonkfun.xyz/api/v2/revenue/summary' in url:
+        return {'totals': {'stonkBurnedTokens': 1e9 - MC['stonk-3'] / PRICE['stonk-3']}}
     if 'ponsfamily.com' in url:
-        series = [{'timestamp': ts(d), 'volumeUsd': 1, 'launches': 1, 'feesUsd': v * 6, 'revenueUsd': v, 'rwaUsd': 0}
-                  for d, v in zip(days, PONS)]
-        blob = json.dumps({'initial': {'generatedAt': 1, 'latestDay': 1, 'series': series}}, separators=(',', ':')).replace('"', '\\"')
-        return '<html><script>self.__next_f.push([1,"40:[\\"$\\",' + blob + ']"])</script></html>'
-    if 'llama.fi' in url:
-        return {'totalDataChart': [[ts(d), v] for d, v in zip(days, MONTRA)]}
-    if 'coingecko' in url:
+        series = [{'timestamp': ts(d), 'feesUsd': v * 6, 'revenueUsd': v} for d, v in zip(DAYS, PONS)]
+        blob = json.dumps({'series': series}, separators=(',', ':')).replace('"', '\\"')
+        return '<script>self.__next_f.push([1,"' + blob + '"])</script>'
+    if '/simple/price' in url:
         t = ts('2026-12-15') + 30 * 60
-        return {'etchy': {'usd': 1, 'usd_market_cap': 5615825, 'last_updated_at': t},
-                'stonk-3': {'usd': 1, 'usd_market_cap': 41034874, 'last_updated_at': t},
-                'pons': {'usd': 1, 'usd_market_cap': 89473471, 'last_updated_at': t},
-                'montra': {'usd': 1, 'usd_market_cap': 8677638, 'last_updated_at': t}}
-    raise AssertionError(url)
+        return {k: {'usd': PRICE[k], 'usd_market_cap': v, 'last_updated_at': t} for k, v in MC.items()}
+    if '/market_chart' in url:
+        cid = url.split('/coins/')[1].split('/')[0]
+        pts = [[(ts(d) + 86400) * 1000, MC[cid] * (0.5 + i / 28)] for i, d in enumerate(EARLY + DAYS)]
+        pts.append([(ts('2026-12-15') + 3600) * 1000, MC[cid]])   # intraday point must be ignored
+        return {'market_caps': pts}
+    if 'dexscreener' in url:
+        return {'pairs': [{'baseToken': {'address': ADDR[k].lower() if k != 'pons' else ADDR[k]}, 'priceUsd': str(PRICE[k] * 1.01),
+                           'liquidity': {'usd': 250000}} for k in ADDR]}
+    raise AssertionError('unexpected url ' + url)
 
-class FrozenDT(dt.datetime):
+class Frozen(dt.datetime):
+    NOW = dt.datetime(2026, 12, 15, 1, 30, tzinfo=dt.timezone.utc)
     @classmethod
     def now(cls, tz=None):
-        return dt.datetime(2026, 12, 15, 1, 30, tzinfo=dt.timezone.utc)
+        return cls.NOW
 
-def run(get_fn, out):
-    collect.get = get_fn
-    collect.OUT = out
-    collect.dt.datetime = FrozenDT
+collect.dt.datetime = Frozen
+collect.get = fake_get
+
+def run(tmp, override=None, keep=False):
+    STATE['override'] = override or {}
+    collect._cache.clear()
+    collect.OUT = os.path.join(tmp, 'latest.json')
+    collect.MCAP_FILE = os.path.join(tmp, 'mcap.json')
+    if not keep:
+        for f in (collect.OUT, collect.MCAP_FILE):
+            if os.path.exists(f):
+                os.remove(f)
     collect.main()
-    return json.load(open(out))
+    return json.load(open(collect.OUT))
 
-tmp = tempfile.mkdtemp()
-out = os.path.join(tmp, 'latest.json')
-D = run(fake_get, out)
-P = {p['id']: p for p in D['platforms']}
 def eq(a, b, tol=1.0, what=''):
     assert abs(a - b) <= tol, f'{what}: {a} != {b}'
 
-assert D['window'] == {'context': '2026-12-07', 'start': '2026-12-08', 'end': '2026-12-14',
-                       'days': ['2026-12-07'] + days[7:], 'prevStart': '2026-12-01', 'prevEnd': '2026-12-07'}, D['window']
-eq(P['etchy']['rev7'], 243215, what='etchy rev7')
-eq(P['stonkfun']['rev7'], 302547, what='stonk rev7')
-eq(P['pons']['rev7'], 112334, what='pons rev7')
-eq(P['montra']['rev7'], 90202, what='montra rev7')
-eq(D['totals']['rev7'], 748298, what='total')
-eq(P['etchy']['prev7'], 63597, what='etchy prev')
-eq(P['stonkfun']['prev7'], 718064, what='stonk prev')
-eq(P['pons']['prev7'], 92446, what='pons prev')
-eq(P['montra']['prev7'], 478973, what='montra prev')
-assert round(P['etchy']['multiple'], 2) == 0.44 and round(P['stonkfun']['multiple'], 1) == 2.6
+def status(D, pid, check):
+    m = [c for c in D['checks'] if c['pid'] == pid and c['check'].startswith(check)]
+    assert m, f'missing check {pid} {check}: {D["checks"]}'
+    return m[0]['status']
+
+tmp = tempfile.mkdtemp()
+
+# 1. figures
+D = run(tmp)
+P = {p['id']: p for p in D['platforms']}
+assert D['window']['start'] == '2026-12-08' and D['window']['end'] == '2026-12-14', D['window']
+eq(P['etchy']['rev7'], 243215, what='etchy')
+eq(P['stonkfun']['rev7'], 264335, what='stonkfun (net, DefiLlama)')
+eq(P['pons']['rev7'], 112334, what='pons')
+eq(P['montra']['rev7'], 90202, what='montra')
+eq(D['totals']['rev7'], 710086, what='total')
+assert round(P['etchy']['multiple'], 2) == 0.44 and round(P['stonkfun']['multiple'], 2) == 2.99, P['stonkfun']['multiple']
 assert round(P['pons']['multiple'], 1) == 15.3 and round(P['montra']['multiple'], 2) == 1.85
-assert round(P['etchy']['revShare'] * 100, 1) == 32.5 and round(P['etchy']['mcapShare'] * 100, 1) == 3.9
-assert round(P['etchy']['per1m']) == 43309
-assert P['etchy']['latest'] == 55925 and P['etchy']['latestIsRecord'] is True
-assert P['etchy']['window'][0] == 37354 and len(P['etchy']['window']) == 8
-assert all(not p['stale'] for p in D['platforms']) and D['errors'] == []
-print('PASS: posted Dec 8-14 numbers reproduced')
+assert P['etchy']['latestIsRecord'] is True and P['etchy']['latest'] == 55925
+assert D['weeks'][0]['values']['etchy'] == 243215 and D['weeks'][1]['values']['etchy'] == 63597
+print('PASS 1: figures, window, weekly blocks')
 
-# A source failing must keep its last data and flag it, not zero it.
-def broken(url, kind='json', tries=3):
-    if 'ponsfamily' in url:
-        raise RuntimeError('simulated outage')
-    return fake_get(url, kind)
-D2 = run(broken, out)
+# 2. checks all pass on consistent data
+bad = [c for c in D['checks'] if c['status'] in ('warn', 'fail')]
+assert not bad, bad
+for pid, name in [('etchy', 'Daily rows'), ('stonkfun', 'Gross fees'), ('pons', 'Revenue: first-party'),
+                  ('montra', 'Revenue never'), ('stonkfun', 'Supply'), ('etchy', 'Price')]:
+    assert status(D, pid, name) == 'pass', (pid, name)
+print('PASS 2: cross-checks pass on consistent data')
+
+# 3. time series: mcap closes from 00:00 points, multiple = close / (roll7*52)
+ax = D['axis']; i = ax.index('2026-12-14')
+s = P['etchy']['series']
+eq(s['roll7'][i], 243215, what='roll7')
+assert s['mcap'][i] is not None and abs(s['mult'][i] - s['mcap'][i] / (243215 * 52)) < 1e-3
+assert s['mcap'][ax.index('2026-12-14')] == round(MC['etchy'] * (0.5 + (len(EARLY) + 13) / 28))
+print('PASS 3: history series')
+
+# 4. a source outage keeps last data and flags it
+D2 = run(tmp, {'ponsfamily': RuntimeError('down')}, keep=True)
 P2 = {p['id']: p for p in D2['platforms']}
-assert P2['pons']['stale'] is True and P2['pons']['rev7'] == P['pons']['rev7'], P2['pons']['rev7']
-assert any('pons' in e for e in D2['errors'])
-print('PASS: failed source keeps last good data and is flagged')
+assert P2['pons']['stale'] and P2['pons']['rev7'] == P['pons']['rev7'] and status(D2, 'pons', 'Revenue source') == 'fail'
+print('PASS 4: outage fallback')
 
-# A source that has not reported yesterday holds the window back a day.
-def lagging(url, kind='json', tries=3):
-    r = fake_get(url, kind)
-    if 'llama.fi' in url:
-        r['totalDataChart'] = r['totalDataChart'][:-1]
-    return r
-D3 = run(lagging, os.path.join(tmp, 'l.json'))
+# 5. aggregator posts a trailing 0 for yesterday -> treated as not reported
+z = chart(MONTRA[:-1] + [0.0]); z2 = chart(MONTRA)
+STONK_LAST0 = chart(STONK_REV[:-1] + [0.0])
+D3 = run(tmp, {'fees/stonkfun?dataType=dailyRevenue': STONK_LAST0})
 assert D3['window']['end'] == '2026-12-13', D3['window']
-print('PASS: window waits for every source to report the day')
+assert any(c['check'] == 'Window' and 'StonkFun' in c['detail'] for c in D3['checks'])
+print('PASS 5: trailing zero waits, window note names the source')
+
+# 6. a real disagreement is flagged
+off = chart([v * 0.7 for v in PONS_LLAMA])
+D4 = run(tmp, {'fees/pons-v2': {'totalDataChart': [[t, v * 0.2] for t, v in off['totalDataChart']]}})
+assert status(D4, 'pons', 'Revenue: first-party') in ('warn', 'fail')
+D5 = run(tmp, {'dexscreener': {'pairs': [{'baseToken': {'address': ADDR['etchy']}, 'priceUsd': str(PRICE['etchy'] * 1.4), 'liquidity': {'usd': 90000}}]}})
+assert status(D5, 'etchy', 'Price') == 'fail'
+print('PASS 6: disagreements flagged')
+
+# 7. CoinGecko history down -> warning, snapshots still recorded
+D6 = run(tmp, {'/market_chart': RuntimeError('429')})
+assert any(c['check'] == 'Market cap history' for c in D6['checks'])
+h = json.load(open(collect.MCAP_FILE))
+assert h['etchy']['snap']['2026-12-15'] == MC['etchy']
+print('PASS 7: history fallback')
+
+# 8. steady growth is not flagged as unusual; a one-off spike is
+D7 = run(tmp)
+assert not any(c['check'] == 'Unusual day' for c in D7['checks']), [c for c in D7['checks'] if c['check'] == 'Unusual day']
+spike = chart(MONTRA[:-1] + [MONTRA[-1] * 40])
+D8 = run(tmp, {'fees/montra?dataType=dailyRevenue': spike, 'fees/montra?dataType=dailyFees': chart([v * 50 for v in MONTRA])})
+assert any(c['check'] == 'Unusual day' and c['pid'] == 'montra' for c in D8['checks'])
+print('PASS 8: spike detection')
+print('ALL TESTS PASSED')

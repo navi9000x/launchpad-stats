@@ -48,13 +48,17 @@ function bg(w, h, extra = '') {
 const CARD = 'background:rgba(21,17,14,.96);border:1px solid #3A2E25;border-radius:20px;box-sizing:border-box;';
 const img = (p, s, r) => `<img src="${esc(p.logo)}" alt="" style="width:${s}px;height:${s}px;border-radius:${r}px;object-fit:cover;flex:none">`;
 
+const GRAPHIC_IDS = ['etchy', 'stonkfun', 'pons', 'montra'];
 function common(D) {
-  const P = D.platforms, W = D.window;
+  const W = D.window;
+  let P = GRAPHIC_IDS.map(id => D.platforms.find(p => p.id === id)).filter(Boolean).map(p => ({...p}));
+  const R0 = P.reduce((a, p) => a + p.rev7, 0), M0 = P.reduce((a, p) => a + p.mcap, 0);
+  P.forEach(p => { p.revShare = p.rev7 / R0; p.mcapShare = p.mcap / M0; });
   const by = Object.fromEntries(P.map(p => [p.id, p]));
-  return {P, W, by, e: by.etchy, R: D.totals.rev7, M: D.totals.mcap,
+  return {P, W, by, e: by.etchy, R: R0, M: M0,
     win: range(W.start, W.end), mcapTime: ctTime(D.mcapAt)};
 }
-const SRC = "Etchy: etchy.fun. StonkFun: total revenue incl. fees paid in $STONK (stonkfun.xyz). PONS: ponsfamily.com. Montra: DefiLlama, matches montramarkets.xyz.";
+const SRC = "Etchy: etchy.fun. StonkFun: revenue after creator and reward payouts (DefiLlama). PONS: ponsfamily.com. Montra: DefiLlama, matches montramarkets.xyz.";
 const foot = (text, size = 12) => `<div style="display:flex;align-items:flex-end;gap:24px"><div style="font-size:${size}px;line-height:1.45;color:#9C9188;flex:1 1 auto">${text}</div><div style="font-size:15px;font-weight:700;color:#D6CCC2;white-space:nowrap">@navi9000x</div></div>`;
 
 // ---------- 1. Revenue vs valuation (the posted image) ----------
@@ -103,7 +107,7 @@ ${bar('7-day revenue', 'revShare')}${bar('Market cap', 'mcapShare')}</div>`;
     tile('MCAP TO ANNUALIZED REV', mult2(e), 'Last 7 days x 52', ACC, 48) +
     tile(`${dShort(W.end).toUpperCase()} REVENUE`, money(e.latest), recSub, '#FFF', 40) +
     tile('VS PONS', rr.toFixed(1) + 'x', vsSub, '#FFF', 46);
-  const ft = `Revenue = each platform's own share of trading fees, ${win} (UTC), before buybacks and burns, counted when claimed. Sources: etchy.fun; stonkfun.xyz total revenue incl. fees paid in $STONK; ponsfamily.com; Montra via DefiLlama, matches montramarkets.xyz. Market caps: CoinGecko circulating, ${mcapTime}. Annualized = 7 days x 52.`;
+  const ft = `Revenue = each platform's own share of trading fees, ${win} (UTC), before buybacks and burns, counted when claimed. Sources: etchy.fun; StonkFun revenue after creator and reward payouts via DefiLlama; ponsfamily.com; Montra via DefiLlama, matches montramarkets.xyz. Market caps: CoinGecko circulating, ${mcapTime}. Annualized = 7 days x 52.`;
   return `<div style="${bg(1600, 900)}padding:32px 46px 22px;gap:18px">
 <div style="display:flex;justify-content:space-between;align-items:center;height:74px">
 <div style="display:flex;align-items:center;gap:20px">${img(e, 70, 16)}
@@ -167,7 +171,7 @@ function gDaily(D) {
   const leg = P.map(p => `<div style="display:flex;align-items:center;gap:6px;font-size:13px"><div style="width:10px;height:10px;border-radius:3px;flex:none;background:${p.color}"></div><span style="color:#D4D4D8">${esc(p.name)}</span><span style="font-weight:700;margin-left:auto">${pct(p.revShare)}</span></div>`).join('');
   cards += `<div style="${CARD}border-radius:18px;flex:1.15 1 0;display:flex;align-items:center;gap:18px;padding:0 20px"><svg viewBox="0 0 124 124" role="img" aria-label="Share of total fee revenue" style="width:124px;height:124px;flex:none">${paths}</svg><div style="display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0"><div style="font-size:12.5px;font-weight:600;letter-spacing:.1em;color:#B8ADA3">TOTAL FEE REVENUE, ALL 4</div><div style="font-size:14px;color:#B8ADA3">${range(W.start, W.end)}</div><div style="font-size:30px;font-weight:800;line-height:1.05">${f(R)}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:2px;margin-top:4px">${leg}</div></div></div>`;
   const yr = parts(W.end).y;
-  const ft = `Fee revenue = the platform's own share of trading fees, before buybacks and burns, counted when fees are claimed; annualized = last 7 days x 52. Etchy: Etchy's fee share (etchy.fun). StonkFun: total revenue incl. fees paid in $STONK (stonkfun.xyz). PONS: protocol revenue (ponsfamily.com). Montra: protocol revenue (DefiLlama, matches montramarkets.xyz). Etchy, PONS and Montra include their own token's platform pool. Market caps: CoinGecko circulating, ${mcapTime}.`;
+  const ft = `Fee revenue = the platform's own share of trading fees, before buybacks and burns, counted when fees are claimed; annualized = last 7 days x 52. Etchy: Etchy's fee share (etchy.fun). StonkFun: revenue after creator and reward payouts (DefiLlama). PONS: protocol revenue (ponsfamily.com). Montra: protocol revenue (DefiLlama, matches montramarkets.xyz). Etchy, PONS and Montra include their own token's platform pool. Market caps: CoinGecko circulating, ${mcapTime}.`;
   return `<div style="${bg(1672, 941, 'rgba(247,147,26,.12)').replace('.24),transparent', '.22),transparent')}padding:18px 32px 16px;gap:14px">
 <div style="display:flex;flex-direction:column;align-items:center;gap:6px"><div style="font-size:15px;font-weight:700;letter-spacing:.22em;color:#D4D4D8">LAUNCHPAD FEE REVENUE, LAST 7 DAYS</div><div style="display:flex;align-items:center;gap:28px">${hdr}</div><div style="font-size:17px;color:#B8ADA3">Daily fee revenue, ${rangeDM(W.context, W.end)} ${yr} (UTC). Totals cover the last 7 days, ${rangeDM(W.start, W.end)}.</div></div>
 <div style="display:grid;grid-template-columns:minmax(0,1fr) 470px;gap:18px;flex:1 1 auto;min-height:0">
@@ -188,7 +192,7 @@ function gPer1m(D) {
 <div style="height:34px;border-radius:10px;background:rgba(255,255,255,.05);overflow:hidden"><div style="width:${Math.max(r.per1m / mx * 100, 1.2).toFixed(2)}%;height:100%;border-radius:10px;background:linear-gradient(90deg,${r.color}99,${r.color});box-shadow:0 0 22px ${r.color}66"></div></div>
 <div style="font-size:16px;color:#B8ADA3">${money(r.rev7)} revenue &nbsp;/&nbsp; ${fM(r.mcap)} market cap</div></div>
 <div style="text-align:right;font-size:46px;font-weight:700;color:${r.color}">${fK(r.per1m)}</div></div>`).join('');
-  const ft = `Fee revenue = each platform's own share of trading fees, ${win} (UTC), before buybacks and burns, counted when claimed. Sources: etchy.fun; stonkfun.xyz total revenue incl. fees paid in $STONK; ponsfamily.com; Montra via DefiLlama, matches montramarkets.xyz. Market caps: CoinGecko circulating, ${mcapTime}.`;
+  const ft = `Fee revenue = each platform's own share of trading fees, ${win} (UTC), before buybacks and burns, counted when claimed. Sources: etchy.fun; StonkFun revenue after creator and reward payouts via DefiLlama; ponsfamily.com; Montra via DefiLlama, matches montramarkets.xyz. Market caps: CoinGecko circulating, ${mcapTime}.`;
   return `<div style="${bg(1600, 900, 'rgba(120,90,200,.10)').replace('.24),transparent', '.16),transparent')}padding:48px 64px 30px">
 <div><div style="font-size:16px;font-weight:600;letter-spacing:.18em;color:#B8ADA3">LAUNCHPAD FEE REVENUE · ${esc(win.toUpperCase())}</div>
 <div style="font-size:58px;font-weight:700;margin-top:12px;letter-spacing:-.01em">Weekly revenue per $1M of market cap</div>

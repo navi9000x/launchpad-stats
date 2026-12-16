@@ -3,56 +3,143 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Launchpad revenue tracker</title>
-<meta name="description" content="Hourly-updated fee revenue and valuation graphics for Etchy, StonkFun, PONS and Montra.">
+<title>Launchpad scorecard</title>
+<meta name="description" content="Hourly-updated revenue vs market cap for token launchpads: Etchy, StonkFun, PONS and Montra. Daily revenue, 7-day totals, market cap to annualized revenue, history and data checks.">
 <style>
-@font-face{font-family:Inter;font-weight:400;font-display:block;src:url(fonts/Inter-Regular.woff2) format("woff2")}
-@font-face{font-family:Inter;font-weight:500;font-display:block;src:url(fonts/Inter-Medium.woff2) format("woff2")}
-@font-face{font-family:Inter;font-weight:600;font-display:block;src:url(fonts/Inter-SemiBold.woff2) format("woff2")}
-@font-face{font-family:Inter;font-weight:700;font-display:block;src:url(fonts/Inter-Bold.woff2) format("woff2")}
-@font-face{font-family:Inter;font-weight:800;font-display:block;src:url(fonts/Inter-ExtraBold.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:400;font-display:swap;src:url(fonts/Inter-Regular.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:500;font-display:swap;src:url(fonts/Inter-Medium.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:600;font-display:swap;src:url(fonts/Inter-SemiBold.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:700;font-display:swap;src:url(fonts/Inter-Bold.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:800;font-display:swap;src:url(fonts/Inter-ExtraBold.woff2) format("woff2")}
+:root{color-scheme:dark;--bg:#18181B;--card:#232326;--line:#34343A;--ink:#F4F4F5;--mut:#A1A1AA;--dim:#71717A;--ok:#4ADE80;--warn:#FBBF24;--bad:#F87171}
 *{box-sizing:border-box;min-width:0}
-.stage *{min-width:auto}
-body{margin:0;background:#0E0B09;color:#EDE6DE;font:16px/1.55 Inter,system-ui,sans-serif}
-.wrap{max-width:1240px;margin:0 auto;padding:28px 20px 60px}
-header h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 10px;color:#fff}
-header p{margin:0;color:#B8ADA3;max-width:70ch}
-#status{display:flex;flex-wrap:wrap;gap:10px 28px;margin:18px 0 8px;font-size:14px;color:#B8ADA3}
-#status b{color:#fff;font-weight:600}
-#warn{margin:12px 0;padding:12px 16px;border-radius:12px;background:#3A1D14;border:1px solid #A0442A;color:#FFD9CC;font-size:15px}
-nav{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px}
-nav a{color:#F7931A;text-decoration:none;font-size:14px;padding:8px 12px;border:1px solid #3A2E25;border-radius:999px}
-nav a:hover,nav a:focus-visible{background:#1F1813;outline:none}
-.g{margin-top:34px}
-.ghead{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
-.ghead h2{font-size:20px;margin:0;color:#fff}
-button{font:600 15px Inter,sans-serif;color:#0E0B09;background:#F7931A;border:0;border-radius:10px;padding:0 16px;min-height:44px;cursor:pointer}
-button:disabled{opacity:.6;cursor:wait}
-button:focus-visible{outline:3px solid #FFB257;outline-offset:2px}
-.frame{position:relative;width:100%;overflow:hidden;border-radius:12px;border:1px solid #2A221C}
-.stage{position:absolute;left:0;top:0;transform-origin:0 0;line-height:normal;font-size:16px}
-.keybox{margin-top:40px;padding:18px;border:1px solid #3A2E25;border-radius:14px;background:#15110E}
-.keybox .ghead{margin-bottom:8px}
-#key{white-space:pre-wrap;margin:0;font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:#E8E0D8;overflow-x:auto}
-footer{margin-top:40px;font-size:13px;color:#8E847B}
-footer a{color:#B8ADA3}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--ink)}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 18px 56px}
+h1{font-size:clamp(26px,3.6vw,38px);line-height:1.08;margin:0 0 8px;font-weight:800;letter-spacing:-.01em}
+h2{font-size:19px;margin:0;font-weight:700}
+.sub{color:var(--mut);margin:0}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:12px;font-size:14px;color:var(--mut)}
+.meta b{color:var(--ink);font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:13.5px}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.card{background:var(--card);border-radius:16px;padding:20px}
+.cap{font-size:12.5px;color:var(--mut);margin-top:2px}
+section{margin-top:22px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <div class="wrap">
+
 <header>
-<h1>Launchpad revenue tracker</h1>
-<p>Fee revenue and valuation for Etchy, StonkFun, PONS and Montra over the last 7 complete UTC days. Data refreshes every hour; each graphic downloads as a 2x PNG.</p>
+<h1>Launchpad scorecard: revenue vs market cap</h1>
+<p class="sub" id="sub">Loading the latest data…</p>
+<div class="meta"><span>Updated <b id="upd">…</b></span><a class="pill" id="checks-pill" href="#checks"><span class="dot" style="background:var(--dim)"></span>Data checks</a><span>Refreshes hourly</span></div>
+<div id="warn" hidden style="margin-top:14px;padding:12px 16px;border-radius:12px;background:#3B1D1D;border:1px solid #7F2D2D;color:#FECACA;font-size:14.5px"></div>
 </header>
-<div id="status"><span>Window: <b id="s-win">loading…</b></span><span>Updated: <b id="s-upd">…</b></span><span>Market caps: <b id="s-mc">…</b></span></div>
-<div id="warn" hidden></div>
-<nav><a href="#valuation">Revenue vs valuation</a><a href="#daily">Daily, all four</a><a href="#per1m">Per $1M market cap</a><a href="#etchy">Etchy daily</a><a href="#figures">Key figures</a></nav>
-<div id="graphics"></div>
-<section class="keybox" id="figures"><div class="ghead"><h2>Key figures</h2><button type="button" id="copy">Copy</button></div><pre id="key"></pre></section>
-<footer>Sources: etchy.fun revenue API; stonkfun.xyz total revenue (revenue plus fees paid in $STONK); ponsfamily.com analytics; Montra protocol revenue via DefiLlama; market caps from CoinGecko (circulating). Revenue is counted when fees are claimed, so recent days can shift slightly. Raw data: <a href="data/latest.json">latest.json</a>.</footer>
+
+<style>
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin-top:24px}
+.pc{border-top:4px solid var(--c);padding:18px 20px 12px}
+.pc .hd{display:flex;align-items:center;gap:12px}
+.pc img{width:44px;height:44px;border-radius:10px;object-fit:cover;flex:none}
+.pc .nm{font-size:21px;font-weight:700;line-height:1.1}
+.pc .tk{font-size:13px;color:var(--mut)}
+.lab{font-size:11.5px;font-weight:600;letter-spacing:.09em;color:var(--mut);margin-top:16px}
+.pc .big{font-size:36px;font-weight:800;line-height:1.1;letter-spacing:-.01em}
+.rows{margin-top:10px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14.5px}
+.row span:first-child{color:var(--mut)}
+.row b{font-weight:700;font-variant-numeric:tabular-nums}
+.up{color:var(--ok)}.down{color:var(--bad)}
+</style>
+<div class="cards" id="cards"></div>
+
+<style>
+.bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.bl{display:grid;grid-template-columns:22px 92px minmax(0,1fr) auto;align-items:center;gap:10px;margin-top:13px;font-size:14px}
+.bl img{width:22px;height:22px;border-radius:6px;object-fit:cover}
+.track{height:12px;border-radius:6px;background:#2E2E33;overflow:hidden}
+.fill{height:100%;border-radius:6px}
+.bl b{font-variant-numeric:tabular-nums;text-align:right;min-width:62px}
+</style>
+<section class="bars" id="bars"></section>
+
+<style>
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tabs button,.seg button{font:600 13.5px Inter,sans-serif;color:var(--mut);background:transparent;border:1px solid var(--line);border-radius:999px;padding:0 14px;min-height:36px;cursor:pointer}
+.tabs button[aria-pressed=true],.seg button[aria-pressed=true]{background:var(--ink);color:#18181B;border-color:var(--ink)}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.ctrl{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin:14px 0 6px}
+.seg{display:flex;gap:6px;align-items:center}
+.chartbox{position:relative;height:clamp(280px,42vw,420px)}
+</style>
+<section class="card" id="trend">
+<h2>Trends</h2>
+<div class="cap" id="trend-cap">USD per day</div>
+<div class="ctrl">
+<div class="tabs" role="group" aria-label="Metric">
+<button type="button" data-m="rev" aria-pressed="true">Daily revenue</button>
+<button type="button" data-m="roll7" aria-pressed="false">7-day revenue</button>
+<button type="button" data-m="mcap" aria-pressed="false">Market cap</button>
+<button type="button" data-m="mult" aria-pressed="false">Mcap / yearly revenue</button>
 </div>
-<script src="assets/runes.js"></script>
-<script src="vendor/html-to-image.js"></script>
-<script src="app.js"></script>
+<div class="seg" role="group" aria-label="Range">
+<button type="button" data-r="30" aria-pressed="true">30D</button>
+<button type="button" data-r="90" aria-pressed="false">90D</button>
+<button type="button" data-r="0" aria-pressed="false">All</button>
+<button type="button" id="log" aria-pressed="false" title="Logarithmic scale">Log</button>
+</div>
+</div>
+<div class="chartbox"><canvas id="chart" role="img" aria-label="Trend chart"></canvas></div>
+</section>
+
+<style>
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:9px 10px;text-align:right;border-top:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--mut);border-top:0}
+th:first-child,td:first-child{text-align:left}
+td small{display:block;font-size:12px;color:var(--dim)}
+tr.cur td{font-weight:700}
+</style>
+<section class="card">
+<h2>Week by week</h2>
+<div class="cap">Revenue in 7-day blocks ending on the latest complete day, with change from the block before</div>
+<div class="scroll" style="margin-top:10px"><table id="weeks"></table></div>
+</section>
+
+<style>
+.ck{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.ck .dot{margin-top:6px}
+.ck b{font-weight:600}
+.ck p{margin:2px 0 0;color:var(--mut);font-size:13.5px}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mut);margin:8px 0 6px}
+.leg span{display:inline-flex;align-items:center;gap:6px}
+</style>
+<section class="card" id="checks">
+<h2>Data checks</h2>
+<div class="cap">Run every hour. Each number is compared with an independent source where one exists.</div>
+<div class="leg"><span><i class="dot" style="background:var(--ok)"></i>Agrees</span><span><i class="dot" style="background:var(--warn)"></i>Worth a look</span><span><i class="dot" style="background:var(--bad)"></i>Failed or stale</span><span><i class="dot" style="background:var(--dim)"></i>Note</span></div>
+<div id="checklist"></div>
+</section>
+
+<style>
+.meth{columns:2 340px;column-gap:28px;font-size:14px;color:#D4D4D8}
+.meth p{margin:0 0 10px;break-inside:avoid}
+.meth b{color:var(--ink)}
+footer{margin-top:28px;font-size:13px;color:var(--dim);display:flex;flex-wrap:wrap;gap:8px 18px}
+footer a{color:var(--mut)}
+</style>
+<section class="card">
+<h2>How the numbers work</h2>
+<div class="meth" id="meth" style="margin-top:12px"></div>
+</section>
+
+<footer><a href="graphics.html">Post graphics</a><a href="data/latest.json">Raw data (JSON)</a><a href="https://github.com/navi9000x/launchpad-stats">Source code</a></footer>
+</div>
+<script src="vendor/chart.umd.min.js"></script>
+<script src="scorecard.js"></script>
 </body>
 </html>

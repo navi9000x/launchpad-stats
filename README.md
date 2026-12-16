@@ -1,48 +1,51 @@
-# Launchpad revenue tracker
+# Launchpad scorecard
 
-A static site that refreshes every hour and renders four graphics: revenue vs valuation, daily revenue for all four pads, revenue per $1M of market cap, and Etchy daily revenue. It covers Etchy, StonkFun, PONS and Montra. Each graphic downloads as a 2x PNG, and a "Key figures" block gives the numbers as copyable text.
+A neutral, hourly-updated comparison of token launchpads: revenue against market cap, with history and independent data checks.
 
-## Setup (about 5 minutes)
+- **Scorecard** (`index.html`): per-pad cards, ranked bars, trend charts (daily revenue, 7-day revenue, market cap, market cap ÷ yearly revenue; 30D / 90D / All; log scale), a week-by-week table, and the data checks.
+- **Post graphics** (`graphics.html`): the four ready-to-post images for Etchy, StonkFun, PONS and Montra, each downloadable as a 2x PNG.
 
-1. Create a new GitHub repository. It can be private if your plan includes Pages for private repos; otherwise make it public.
-2. Upload the contents of this folder to the repository's `main` branch, including the hidden `.github` folder. You can drag the files into GitHub's web uploader, or use:
+A GitHub Action runs every hour at :07 UTC. It fetches the data, runs the checks, commits `site/data/*.json`, and redeploys GitHub Pages.
+
+## Definitions
+
+- **Revenue:** each launchpad's own share of trading and launch fees, measured when the fees land, before buybacks and burns. Payouts to token creators and holder rewards are excluded.
+- **7-day window:** the last 7 complete UTC days that *every* source has reported, so all pads always cover the same days.
+- **Market cap:** CoinGecko's circulating market cap. History uses daily closes at 00:00 UTC.
+- **Mcap / yearly revenue:** market cap ÷ (7-day revenue × 52).
+
+## Sources and checks
+
+| Pad | Revenue source | Independent check |
+|---|---|---|
+| Etchy | etchy.fun revenue API (`revenueUsd`, Etchy's own share) | The daily rows must add up to the all-time total. No third party covers Etchy. |
+| StonkFun | DefiLlama `stonkfun` dailyRevenue (net of creator and reward payouts) | DefiLlama gross fees vs stonkfun.xyz "Total revenue". |
+| PONS | ponsfamily.com analytics (protocol revenue) | DefiLlama `pons-v1` + `pons-v2` + `pons-v3` revenue, within 10%. |
+| Montra | DefiLlama `montra` dailyRevenue | Revenue must never exceed fees. Montra's own API has no USD values. |
+| All | CoinGecko market cap | CoinGecko price vs the liquidity-weighted DexScreener price, within 5%. For STONK only, CoinGecko supply vs 1B minus the burns StonkFun reports. |
+
+The site also flags isolated one-day spikes and any source that couldn't be reached. An unreachable source keeps its last good data and is marked stale on the page.
+
+## Adding a launchpad
+
+1. Find its revenue on DefiLlama (defillama.com/fees) and note the slug or slugs.
+2. Add an entry to `collector/platforms.json`:
+   ```json
+   {"id": "bonkfun", "name": "BONK.fun", "ticker": "BONK", "chain": "Solana", "color": "#EAB308",
+    "revenue": {"type": "defillama", "slugs": ["bonk.fun-launchpad"], "label": "Protocol revenue", "site": "DefiLlama (bonk.fun-launchpad)"},
+    "crosscheck": {"type": "llama_revenue_le_fees"},
+    "historyComplete": true,
+    "coingecko": "<coingecko id>",
+    "contract": {"chain": "solana", "address": "<token mint>"}}
    ```
-   git init && git add . && git commit -m "init"
-   git branch -M main
-   git remote add origin https://github.com/<you>/<repo>.git
-   git push -u origin main
-   ```
-3. In the repository, go to **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
-4. Go to **Actions → Update data and deploy → Run workflow**. It takes about a minute. The site will be at `https://<you>.github.io/<repo>/`.
+   Note: the `llama_revenue_le_fees` check currently uses the first slug only.
+3. Add `site/assets/logo_<id>.png`, square, about 88 px or larger.
+4. Check the pad's revenue definition on DefiLlama. It should be the platform's own share, like the others. Then push.
 
-After that it runs on its own every hour at :07 UTC. The page also reloads its data every 10 minutes while it's open.
+## Optional: CoinGecko API key
 
-## What each number is
+The free public CoinGecko API works, but it is rate-limited and shared. For more reliable history, create a free Demo key at coingecko.com/en/api. Add it under **Settings → Secrets and variables → Actions** as `COINGECKO_API_KEY`.
 
-- **Window:** the last 7 complete UTC days that every source has reported. If one source hasn't posted yesterday yet, the window waits a day rather than mixing periods.
-- **Fee revenue:** each platform's own share of trading fees, before buybacks and burns, counted when fees are claimed.
-  - **Etchy:** `api.etchy.fun/api/etchy-token/revenue`, field `revenueUsd`.
-  - **StonkFun:** `stonkfun.xyz/api/v2/revenue/daily`, `revenueUsd + stonkQuoteRevenueUsd`. This matches the "Total revenue" column on their site.
-  - **PONS:** protocol `revenueUsd` from the series embedded in `ponsfamily.com/analytics`.
-  - **Montra:** DefiLlama `summary/fees/montra?dataType=dailyRevenue`.
-- **Market cap:** CoinGecko circulating market cap. Token ids: `etchy`, `stonk-3`, `pons`, `montra`.
-- **Multiple:** market cap ÷ (7-day revenue × 52).
-- **Week over week:** the 7-day window vs the 7 days before it.
-- **"Record" wording:** only appears when the latest day is Etchy's highest day in its full history.
+## Tests
 
-Sources can revise recent days, especially when they revalue claimed fees, so a past week can shift by a fraction of a percent.
-
-## If a source fails
-
-The run keeps that source's last good data and the site shows a red warning naming the source, so check those figures before posting. If a source is down on the very first run, that run fails; rerun it later.
-
-## Files
-
-- `collector/collect.py`: fetches the data and writes `site/data/latest.json`. It uses only the Python standard library.
-- `collector/test_collect.py`: an offline test that reproduces the posted Dec 8–14 numbers. It runs before every fetch.
-- `site/`: the page (`index.html`, `app.js`), logos, fonts, and the html-to-image library (MIT) used for PNG export.
-
-## Notes
-
-- GitHub can pause scheduled workflows in repositories with no activity for 60 days. The hourly data commits normally count as activity. If the schedule does stop, re-enable it under **Actions**.
-- The data endpoints are public but unofficial. If a site changes its API, that source goes stale, and the warning tells you which one.
+`python collector/test_collect.py` runs offline before every fetch. It replays the Dec 8–14 figures and covers outages, lagging sources, disagreements and spikes.
