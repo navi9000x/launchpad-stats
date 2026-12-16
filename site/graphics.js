@@ -319,6 +319,13 @@ function fit() {
 }
 function picker(D) {
   const el = document.getElementById('picker');
+  const f = D.platforms.find(p => p.id === FOCUS);
+  const b = document.getElementById('buy');
+  if (b) {
+    const ok = f && f.buy && /^https:\/\//.test(f.buy.url);
+    b.hidden = !ok;
+    if (ok) { b.href = f.buy.url; b.rel = 'noopener' + (f.buy.referral ? ' sponsored' : ''); b.textContent = `Buy $${f.ticker} on ${f.buy.label || 'pump.fun'} ↗` + (f.buy.referral ? ' (referral link)' : ''); }
+  }
   el.innerHTML = D.platforms.map(p => `<button type="button" class="pk" data-pad="${esc(p.id)}" aria-pressed="${p.id === FOCUS}" style="--c:${p.color}"><img src="${esc(p.logo)}" alt="" width="22" height="22">${esc(p.name)}</button>`).join('');
 }
 function render() {

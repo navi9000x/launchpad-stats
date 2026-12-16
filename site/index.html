@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Launchpad scorecard</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Launchpad scorecard">
+<meta property="og:title" content="Launchpad scorecard: revenue vs market cap">
+<meta property="og:description" content="Hourly, cross-checked revenue, market cap, burns and trends for Etchy, StonkFun, PONS and Montra. By @navi9000x.">
+<meta property="og:url" content="https://navi9000x.github.io/launchpad-stats/">
+<meta property="og:image" content="https://navi9000x.github.io/launchpad-stats/assets/share.jpg">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:creator" content="@navi9000x">
+<meta name="twitter:image" content="https://navi9000x.github.io/launchpad-stats/assets/share.jpg">
+<link rel="icon" href="assets/pfp.jpg">
 <meta name="description" content="Hourly-updated revenue vs market cap for token launchpads: Etchy, StonkFun, PONS and Montra. Daily revenue, 7-day totals, market cap to annualized revenue, history and data checks.">
 <style>
 @font-face{font-family:Inter;font-weight:400;font-display:swap;src:url(fonts/Inter-Regular.woff2) format("woff2")}
@@ -35,7 +47,7 @@ section{margin-top:22px}
 <header>
 <h1>Launchpad scorecard: revenue vs market cap</h1>
 <p class="sub" id="sub">Loading the latest data…</p>
-<div class="meta"><span>Updated <b id="upd">…</b></span><a class="pill" id="checks-pill" href="#checks"><span class="dot" style="background:var(--dim)"></span>Data checks</a><span>Refreshes hourly</span></div>
+<div class="meta"><span>Updated <b id="upd">…</b></span><a class="pill" id="checks-pill" href="#checks"><span class="dot" style="background:var(--dim)"></span>Data checks</a><span>Refreshes hourly</span><span>Made by <a href="https://x.com/navi9000x" target="_blank" rel="noopener" style="color:inherit;font-weight:600">@navi9000x</a></span><a href="https://pump.fun/u/navi9000x" target="_blank" rel="noopener" style="color:inherit">My trades on pump.fun &#8599;</a></div>
 <div id="warn" hidden style="margin-top:14px;padding:12px 16px;border-radius:12px;background:#3B1D1D;border:1px solid #7F2D2D;color:#FECACA;font-size:14.5px"></div>
 </header>
 
@@ -53,11 +65,15 @@ section{margin-top:22px}
 .row span:first-child{color:var(--mut)}
 .row b{font-weight:700;font-variant-numeric:tabular-nums}
 .up{color:var(--ok)}.down{color:var(--bad)}
+.pc{display:flex;flex-direction:column}
+.pc .rows{flex:1 1 auto}
+.buy{display:flex;align-items:center;justify-content:center;gap:6px;margin:12px 0 6px;min-height:44px;border-radius:10px;border:1px solid var(--c);color:var(--ink);text-decoration:none;font-weight:600;font-size:14.5px}
+.buy:hover,.buy:focus-visible{background:var(--c);color:#fff;outline:none}
 </style>
 <div class="cards" id="cards"></div>
 
 <style>
-.bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:14px}
 .bl{display:grid;grid-template-columns:22px 92px minmax(0,1fr) auto;align-items:center;gap:10px;margin-top:13px;font-size:14px}
 .bl img{width:22px;height:22px;border-radius:6px;object-fit:cover}
 .track{height:12px;border-radius:6px;background:#2E2E33;overflow:hidden}
@@ -137,7 +153,7 @@ footer a{color:var(--mut)}
 <div class="meth" id="meth" style="margin-top:12px"></div>
 </section>
 
-<footer><a href="graphics.html">Post graphics</a><a href="data/latest.json">Raw data (JSON)</a><a href="https://github.com/navi9000x/launchpad-stats">Source code</a></footer>
+<footer><span style="display:inline-flex;align-items:center;gap:8px"><img src="assets/pfp.jpg" alt="" width="22" height="22" style="border-radius:50%">Made by <a href="https://x.com/navi9000x" target="_blank" rel="noopener">@navi9000x</a></span><a href="https://pump.fun/u/navi9000x" target="_blank" rel="noopener">My pump.fun trades</a><a href="graphics.html">Post graphics</a><span id="ref-note"></span><a href="data/latest.json">Raw data (JSON)</a><a href="https://github.com/navi9000x/launchpad-stats">Source code</a></footer>
 </div>
 <script src="vendor/chart.umd.min.js"></script>
 <script src="scorecard.js"></script>

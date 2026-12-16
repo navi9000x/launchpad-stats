@@ -46,7 +46,7 @@ def fake_get(url, kind='json', tries=3, headers=None):
     if 'api.etchy.fun' in url:
         rows = [{'d': d, 'revenueUsd': 100.0} for d in EARLY] + [{'d': d, 'revenueUsd': v} for d, v in zip(DAYS, ETCHY)]
         rows.append({'d': '2026-12-15', 'revenueUsd': 900.0})
-        return {'totals': {'revenueUsd': sum(r['revenueUsd'] for r in rows)}, 'days': rows}
+        return {'totals': {'revenueUsd': sum(r['revenueUsd'] for r in rows), 'burnedUnits': '119131520864295'}, 'days': rows}
     if 'llama.fi/summary/fees/stonkfun' in url:
         return chart(STONK_FEES if 'dailyFees' in url else STONK_REV)
     if 'llama.fi/summary/fees/pons-v' in url:
@@ -59,6 +59,10 @@ def fake_get(url, kind='json', tries=3, headers=None):
                          for d, v in zip(DAYS, STONK_SITE)], 'page': {'nextCursor': None}}
     if 'stonkfun.xyz/api/v2/revenue/summary' in url:
         return {'totals': {'stonkBurnedTokens': 1e9 - MC['stonk-3'] / PRICE['stonk-3']}}
+    if 'ponsfamily.com/api/analytics/burn' in url:
+        return {'totals': {'ponsBurned': 1e9 - MC['pons'] / PRICE['pons']}}
+    if 'montramarkets.xyz/api/buyback/series' in url:
+        return {'token': {'decimals': 18}, 'burnedTotal': str(int((1e9 - MC['montra'] / PRICE['montra']) * 1e6)) + '0' * 12}
     if 'ponsfamily.com' in url:
         series = [{'timestamp': ts(d), 'feesUsd': v * 6, 'revenueUsd': v} for d, v in zip(DAYS, PONS)]
         blob = json.dumps({'series': series}, separators=(',', ':')).replace('"', '\\"')
@@ -126,9 +130,12 @@ print('PASS 1: figures, window, weekly blocks')
 bad = [c for c in D['checks'] if c['status'] in ('warn', 'fail')]
 assert not bad, bad
 for pid, name in [('etchy', 'Daily rows'), ('stonkfun', 'Gross fees'), ('pons', 'Revenue: first-party'),
-                  ('montra', 'Revenue never'), ('stonkfun', 'Supply'), ('etchy', 'Price')]:
+                  ('montra', 'Revenue never'), ('stonkfun', 'Burns'), ('pons', 'Burns'), ('montra', 'Burns'), ('etchy', 'Price')]:
     assert status(D, pid, name) == 'pass', (pid, name)
-print('PASS 2: cross-checks pass on consistent data')
+b = P['stonkfun']['burn']
+assert abs(b['share'] - (1e9 - MC['stonk-3'] / PRICE['stonk-3']) / 1e9) < 1e-6 and b['d7'] is None
+eq(P['etchy']['burn']['tokens'], 119131520.864295, tol=0.01, what='etchy burned')
+print('PASS 2: cross-checks pass on consistent data; burns')
 
 # 3. time series: mcap closes from 00:00 points, multiple = close / (roll7*52)
 ax = D['axis']; i = ax.index('2026-12-14')
@@ -166,6 +173,16 @@ assert any(c['check'] == 'Market cap history' for c in D6['checks'])
 h = json.load(open(collect.MCAP_FILE))
 assert h['etchy']['snap']['2026-12-15'] == MC['etchy']
 print('PASS 7: history fallback')
+
+# 7b. burned in last 7 days from daily snapshots; burn source down keeps last value
+h = json.load(open(collect.MCAP_FILE)); h['pons']['burn']['2026-12-08'] = h['pons']['burn']['2026-12-15'] - 2_000_000
+json.dump(h, open(collect.MCAP_FILE, 'w'))
+D9 = run(tmp, keep=True)
+assert abs({p['id']: p for p in D9['platforms']}['pons']['burn']['d7'] - 2_000_000) < 1
+D10 = run(tmp, {'api/analytics/burn': RuntimeError('down')}, keep=True)
+pb = {p['id']: p for p in D10['platforms']}['pons']['burn']
+assert pb['stale'] and pb['tokens'] > 0 and any(c['check'] == 'Burned supply' for c in D10['checks'])
+print('PASS 7b: 7-day burns and burn fallback')
 
 # 8. steady growth is not flagged as unusual; a one-off spike is
 D7 = run(tmp)

@@ -161,6 +161,32 @@ def src_pons(_cfg):
 SOURCES = {'etchy': src_etchy, 'defillama': src_defillama, 'pons': src_pons}
 
 
+# ---------------------------------------------------------------- burns
+# Each returns the all-time number of the platform token burned, in tokens,
+# as reported by the project itself.
+
+def burn_etchy():
+    return int(etchy_raw()['totals']['burnedUnits']) / 1e6          # ETCHY has 6 decimals
+
+
+def burn_stonkfun():
+    j = cached('stonk_summary', lambda: get('https://stonkfun.xyz/api/v2/revenue/summary'))
+    return float(j['totals']['stonkBurnedTokens'])
+
+
+def burn_pons():
+    return float(get('https://ponsfamily.com/api/analytics/burn')['totals']['ponsBurned'])
+
+
+def burn_montra():
+    j = get('https://api.montramarkets.xyz/api/buyback/series?range=7d')
+    return int(j['burnedTotal']) / 10 ** int(j['token']['decimals'])
+
+
+BURN_SITE = {'etchy': 'etchy.fun', 'stonkfun': 'stonkfun.xyz', 'pons': 'ponsfamily.com', 'montra': 'montramarkets.xyz'}
+BURNS = {'etchy': burn_etchy, 'stonkfun': burn_stonkfun, 'pons': burn_pons, 'montra': burn_montra}
+
+
 # ---------------------------------------------------------------- series helpers
 
 def last_reported(d):
@@ -337,6 +363,26 @@ def main():
         checks.append({'pid': None, 'check': 'Window', 'status': 'info',
                        'detail': f'Window ends {end} because {", ".join(waiting)} has not reported {dshift(end, 1)} yet. Every pad uses the same days, so the window moves once all have.'})
 
+    # --- burns (project-reported, snapshotted daily so 7-day burns can be derived)
+    burns = {}
+    today = now.date().isoformat()
+    for p in platforms:
+        b = p.get('burn')
+        if not b:
+            continue
+        h = hist.setdefault(p['id'], {'close': {}, 'snap': {}}).setdefault('burn', {})
+        try:
+            burns[p['id']] = {'tokens': float(BURNS[b['type']]()), 'stale': False}
+            h[today] = burns[p['id']]['tokens']
+        except Exception as e:  # noqa: BLE001
+            if h:
+                last = max(h)
+                burns[p['id']] = {'tokens': h[last], 'stale': True}
+            checks.append({'pid': p['id'], 'check': 'Burned supply', 'status': 'warn',
+                           'detail': f'Burn source unreachable this run ({e}).' + (' Showing the last value.' if h else '')})
+        for k in [k for k in h if k < dshift(today, -400)]:
+            del h[k]
+
     # --- per platform figures
     plats = []
     for p in platforms:
@@ -364,6 +410,8 @@ def main():
             'multiple': mc['mcap'] / (rev7 * 52) if rev7 > 0 else None,
             'per1m': rev7 / (mc['mcap'] / 1e6),
             'fetchedAt': fetched[pid], 'stale': stale[pid],
+            'burn': burn_info(p, burns.get(pid), mc, hist.get(pid, {}).get('burn', {}), today),
+            'buy': p['buy'] if (p.get('buy') or {}).get('url', '').startswith('https://') else None,
         })
     R = sum(x['rev7'] for x in plats)
     M = sum(x['mcap'] for x in plats)
@@ -431,6 +479,19 @@ def main():
     for c in checks:
         if c['status'] in ('warn', 'fail'):
             print(f"  CHECK {c['status'].upper()}: {c['pid']} {c['check']}: {c['detail']}")
+
+
+def burn_info(p, b, mc, h, today):
+    if not b:
+        return None
+    supply = mc['mcap'] / mc['price'] if mc.get('price') else None
+    ago = h.get(dshift(today, -7))
+    return {'tokens': b['tokens'],
+            'share': b['tokens'] / (supply + b['tokens']) if supply else None,   # of all tokens ever issued
+            'usd': b['tokens'] * mc['price'] if mc.get('price') else None,
+            'd7': b['tokens'] - ago if ago is not None and b['tokens'] >= ago else None,
+            'supply': supply, 'initialSupply': (p.get('burn') or {}).get('initialSupply'),
+            'stale': b['stale']}
 
 
 def pct(a, b):
@@ -507,6 +568,15 @@ def run_checks(platforms, plats, daily, win, prices, dex, now, checks):
         elif p.get('contract'):
             checks.append({'pid': pid, 'check': 'Price: CoinGecko vs DexScreener', 'status': 'warn',
                            'detail': 'No DexScreener pools with $10K+ liquidity found this run.'})
+        bi = x.get('burn')
+        if bi and bi.get('initialSupply') and bi.get('supply') and not bi['stale']:
+            tot = bi['supply'] + bi['tokens']
+            diff = pct(tot, bi['initialSupply'])
+            checks.append({'pid': pid, 'check': 'Burns: reported vs on-chain supply', 'status': 'pass' if diff <= 0.01 else 'warn',
+                           'detail': f'{bi["supply"]/1e6:,.1f}M supply (CoinGecko) + {bi["tokens"]/1e6:,.1f}M burned ({BURN_SITE[p["burn"]["type"]]}) = {tot/1e6:,.1f}M vs {bi["initialSupply"]/1e6:,.0f}M initial supply ({diff*100:.2f}% apart).'})
+        elif bi and p['burn']['type'] == 'etchy' and bi.get('supply') and not bi['stale']:
+            checks.append({'pid': pid, 'check': 'Burns: reported vs on-chain supply', 'status': 'info',
+                           'detail': f'etchy.fun reports {bi["tokens"]/1e6:,.1f}M ETCHY bought back and burned; Solana supply is {bi["supply"]/1e6:,.1f}M. Etchy coins also exist as Runes on Bitcoin, so the starting supply isn\'t assumed; burned share = burned ÷ (supply + burned).'})
         sc = p.get('supplyCheck') or {}
         if sc.get('type') == 'stonkfun_burn' and pr.get('price'):
             try:

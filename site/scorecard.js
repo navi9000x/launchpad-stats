@@ -31,6 +31,9 @@ function ago(iso) {
   const m = Math.round((Date.now() - new Date(iso)) / 60000);
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`;
 }
+const buyLink = p => p.buy && /^https:\/\//.test(p.buy.url) ? `<a class="buy" href="${esc(p.buy.url)}" target="_blank" rel="noopener${p.buy.referral ? ' sponsored' : ''}">Buy $${esc(p.ticker)} on ${esc(p.buy.label || 'pump.fun')} &#8599;</a>` : '';
+const tok = x => x >= 1e9 ? (x / 1e9).toFixed(2) + 'B' : x >= 1e6 ? (x / 1e6).toFixed(1) + 'M' : x >= 1e3 ? (x / 1e3).toFixed(1) + 'K' : Math.round(x).toString();
+const burnTxt = p => !p.burn ? 'n/a' : `${tok(p.burn.tokens)}${p.burn.share != null ? ' · ' + (p.burn.share * 100).toFixed(1) + '%' : ''}`;
 const COLOR = {pass: 'var(--ok)', warn: 'var(--warn)', fail: 'var(--bad)', info: 'var(--dim)'};
 const img = (p, s) => `<img src="${esc(p.logo)}" alt="" width="${s}" height="${s}">`;
 
@@ -65,10 +68,12 @@ function cards() {
 <div class="row"><span>${dS(end)} revenue</span><b>${short(p.latest)}</b></div>
 <div class="row"><span>Mcap / yearly revenue</span><b>${mult(p.multiple)}</b></div>
 <div class="row"><span>Week over week</span>${chg(p.wow)}</div>
-</div></div>`).join('');
+<div class="row"><span>Supply burned</span><b>${burnTxt(p)}</b></div>
+</div>${buyLink(p)}</div>`).join('');
 }
 
 function bars() {
+  D.platforms.forEach(p => { p.burnShare = p.burn && p.burn.share != null ? p.burn.share : null; });
   const panel = (title, cap, key, fmt) => {
     const rows = [...D.platforms].filter(p => p[key] != null).sort((a, b) => b[key] - a[key]);
     const mx = Math.max(...rows.map(p => p[key]));
@@ -78,7 +83,8 @@ function bars() {
   $('bars').innerHTML =
     panel('Market cap', 'Token market cap (circulating), USD', 'mcap', short) +
     panel('7-day revenue', "The platform's own cut of trading fees, USD", 'rev7', short) +
-    panel('Market cap / yearly revenue', '7-day revenue × 52. Lower means more revenue per dollar of market cap', 'multiple', mult);
+    panel('Market cap / yearly revenue', '7-day revenue × 52. Lower means more revenue per dollar of market cap', 'multiple', mult) +
+    panel('Supply burned', 'Share of all tokens ever issued that has been burned', 'burnShare', x => (x * 100).toFixed(1) + '%');
 }
 
 const METRIC = {
@@ -146,10 +152,12 @@ function meth() {
 <p><b>Days</b> are UTC. The 7-day window ends on the latest day that every launchpad has reported, so every launchpad always covers the same days. Sources can revise their latest days slightly as fees are claimed and priced.</p>
 <p><b>Market cap</b> is CoinGecko's circulating market cap, updated hourly. Each one is cross-checked against DexScreener's pool prices. History charts use each day's close at 00:00 UTC.</p>
 <p><b>Mcap / yearly revenue</b> is market cap ÷ (7-day revenue × 52). It is a snapshot of one week's pace, not a forecast. A lower number means more revenue per dollar of market cap.</p>
+<p><b>Supply burned</b> is each project's own all-time count of its token burned, through buybacks and other burns: ${D.platforms.filter(p => p.burn).map(p => `$${esc(p.ticker)} ${tok(p.burn.tokens)}${p.burn.usd ? ' (' + short(p.burn.usd) + ' at today\'s price)' : ''}`).join(', ')}. The share is burned ÷ (current supply + burned). For coins with a known 1B starting supply, the data checks confirm that current supply plus burns adds back up to 1B.</p>
+<p><b>Buy links</b> go to each coin's page on pump.fun. ${D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + esc(p.ticker)).join(', ') || 'None'} ${D.platforms.filter(p => p.buy && p.buy.referral).length === 1 ? 'uses' : 'use'} the site owner's referral link; the others are plain links. Links don't affect any numbers. Not financial advice.</p>
 <p><b>Not included:</b> trading volume. Volume definitions differ too much between platforms and pools to compare fairly, so this page tracks revenue only.</p>`;
 }
 
-function render() { header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
+function render() { const r = D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + p.ticker); $('ref-note').textContent = r.length ? `${r.join(', ')} buy link is a referral link.` : ''; header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !D) return;

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Share card</title>
+<!-- Source for site/assets/share.jpg. Render at 1200x630 (2x) and save as JPEG. -->
+<style>
+@font-face{font-family:Inter;font-weight:500;src:url(../site/fonts/Inter-Medium.woff2)}
+@font-face{font-family:Inter;font-weight:600;src:url(../site/fonts/Inter-SemiBold.woff2)}
+@font-face{font-family:Inter;font-weight:700;src:url(../site/fonts/Inter-Bold.woff2)}
+@font-face{font-family:Inter;font-weight:800;src:url(../site/fonts/Inter-ExtraBold.woff2)}
+*{box-sizing:border-box}
+body{margin:0;background:#18181B}
+.c{width:1200px;height:630px;padding:56px 64px 48px;font-family:Inter,sans-serif;color:#F4F4F5;background:#18181B;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.k{font-size:17px;font-weight:600;letter-spacing:.16em;color:#A1A1AA}
+h1{font-size:64px;line-height:1.04;margin:14px 0 0;font-weight:800;letter-spacing:-.02em}
+.sub{font-size:24px;color:#D4D4D8;margin-top:16px;max-width:720px;line-height:1.35}
+.pads{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:40px}
+.pad{background:#232326;border-radius:14px;border-top:5px solid var(--c);padding:16px 18px;display:flex;align-items:center;gap:12px}
+.pad img{width:40px;height:40px;border-radius:9px;object-fit:cover}
+.pad b{font-size:21px;font-weight:700;display:block;line-height:1.1}
+.pad span{font-size:14px;color:#A1A1AA}
+.foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between}
+.by{display:flex;align-items:center;gap:16px}
+.by img{width:64px;height:64px;border-radius:50%;border:3px solid #34343A}
+.by b{font-size:24px;font-weight:700;display:block}
+.by span{font-size:17px;color:#A1A1AA}
+.url{font-size:19px;font-weight:600;color:#D4D4D8;padding:12px 18px;border:1px solid #34343A;border-radius:999px}
+.feat{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.feat span{font-size:17px;font-weight:600;color:#D4D4D8;padding:9px 15px;background:#232326;border-radius:999px}
+.spark{position:absolute;right:56px;top:52px;display:flex;align-items:flex-end;gap:10px;height:150px}
+.spark i{display:block;width:26px;border-radius:6px 6px 2px 2px;opacity:.9}
+</style></head>
+<body>
+<div class="c" id="card">
+  <div class="spark" aria-hidden="true">
+    <i style="height:46%;background:#F97316"></i><i style="height:70%;background:#3B82F6"></i><i style="height:34%;background:#22C55E"></i><i style="height:58%;background:#A78BFA"></i>
+    <i style="height:80%;background:#F97316"></i><i style="height:62%;background:#3B82F6"></i><i style="height:42%;background:#22C55E"></i><i style="height:28%;background:#A78BFA"></i>
+  </div>
+  <div class="k">UPDATED HOURLY · CROSS-CHECKED</div>
+  <h1>Launchpad scorecard</h1>
+  <div class="sub">Revenue vs market cap, burns and trends for the launchpads people are trading.</div>
+  <div class="pads">
+    <div class="pad" style="--c:#F97316"><img src="../site/assets/logo_etchy.png" alt=""><div><b>Etchy</b><span>Solana + BTC Runes</span></div></div>
+    <div class="pad" style="--c:#3B82F6"><img src="../site/assets/logo_stonkfun.png" alt=""><div><b>StonkFun</b><span>Solana</span></div></div>
+    <div class="pad" style="--c:#22C55E"><img src="../site/assets/logo_pons.png" alt=""><div><b>PONS</b><span>Robinhood Chain</span></div></div>
+    <div class="pad" style="--c:#A78BFA"><img src="../site/assets/logo_montra.png" alt=""><div><b>Montra</b><span>Elysium</span></div></div>
+  </div>
+  <div class="feat"><span>7-day revenue</span><span>Market cap</span><span>Mcap / yearly revenue</span><span>Supply burned</span><span>Week by week</span><span>Data checks</span></div>
+  <div class="foot">
+    <div class="by"><img src="../site/assets/pfp.jpg" alt=""><div><b>by @navi9000x</b><span>Built and maintained on X</span></div></div>
+    <div class="url">navi9000x.github.io/launchpad-stats</div>
+  </div>
+</div>
+</body></html>

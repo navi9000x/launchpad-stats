@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Post graphics · Launchpad scorecard</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Launchpad scorecard">
+<meta property="og:title" content="Post graphics · Launchpad scorecard">
+<meta property="og:description" content="Ready-to-post revenue and valuation graphics for any launchpad on the scorecard. By @navi9000x.">
+<meta property="og:url" content="https://navi9000x.github.io/launchpad-stats/graphics.html">
+<meta property="og:image" content="https://navi9000x.github.io/launchpad-stats/assets/share.jpg">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:creator" content="@navi9000x">
+<meta name="twitter:image" content="https://navi9000x.github.io/launchpad-stats/assets/share.jpg">
+<link rel="icon" href="assets/pfp.jpg">
 <meta name="description" content="Hourly-updated fee revenue and valuation graphics for Etchy, StonkFun, PONS and Montra.">
 <style>
 @font-face{font-family:Inter;font-weight:400;font-display:block;src:url(fonts/Inter-Regular.woff2) format("woff2")}
@@ -52,11 +64,11 @@ footer a{color:#B8ADA3}
 </header>
 <div id="status"><span>Window: <b id="s-win">loading…</b></span><span>Updated: <b id="s-upd">…</b></span><span>Market caps: <b id="s-mc">…</b></span></div>
 <div id="warn" hidden></div>
-<div class="pickrow"><span>Highlight</span><div id="picker" role="group" aria-label="Launchpad to highlight"></div></div>
+<div class="pickrow"><span>Highlight</span><div id="picker" role="group" aria-label="Launchpad to highlight"></div><a id="buy" hidden target="_blank" style="margin-left:auto;color:#F7931A;font-weight:600;font-size:14px;text-decoration:none;padding:10px 0"></a></div>
 <nav><a href="#valuation">Revenue vs valuation</a><a href="#daily">Daily, all four</a><a href="#per1m">Per $1M market cap</a><a href="#focus">Daily, highlighted pad</a><a href="#figures">Key figures</a></nav>
 <div id="graphics"></div>
 <section class="keybox" id="figures"><div class="ghead"><h2>Key figures</h2><button type="button" id="copy">Copy</button></div><pre id="key"></pre></section>
-<footer>Same sources and checks as the <a href="./">scorecard</a>. StonkFun revenue is DefiLlama's figure after creator and reward payouts, so it compares like for like with the other three. Raw data: <a href="data/latest.json">latest.json</a>.</footer>
+<footer>Made by <a href="https://x.com/navi9000x" target="_blank" rel="noopener">@navi9000x</a> · <a href="https://pump.fun/u/navi9000x" target="_blank" rel="noopener">My pump.fun trades</a> · Same sources and checks as the <a href="./">scorecard</a>. StonkFun revenue is DefiLlama's figure after creator and reward payouts, so it compares like for like with the other three. Raw data: <a href="data/latest.json">latest.json</a>.</footer>
 </div>
 <script src="assets/runes.js"></script>
 <script src="vendor/html-to-image.js"></script>
