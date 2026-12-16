@@ -13,6 +13,7 @@ flagged stale, so the site never shows zeros or half-updated numbers.
 import datetime as dt
 import json
 import os
+import re
 import statistics
 import sys
 import time
@@ -24,6 +25,9 @@ CONFIG = os.path.join(ROOT, 'collector', 'platforms.json')
 OUT = os.path.join(ROOT, 'site', 'data', 'latest.json')
 MCAP_FILE = os.path.join(ROOT, 'site', 'data', 'mcap_history.json')
 COIN_FILE = os.path.join(ROOT, 'site', 'data', 'coin_history.json')
+COIN_IMG_DIR = os.path.join(ROOT, 'site', 'coins')
+IMG_TYPES = {'image/png': '.png', 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif'}
+IMG_MAX = 400_000
 ETCHY_COIN_EVERY_H = 3     # Etchy needs one candle call per coin, so refresh its list every 3 hours
 UA = ('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0 Safari/537.36')
@@ -298,8 +302,10 @@ def coins_etchy(p):
         hours = j.get('usd') or []
         v24 = sum(float(h['volume']) for h in hours if h['time'] >= now - 86400)
         v7 = sum(float(h['volume']) for h in hours if h['time'] >= now - 7 * 86400)
+        img = c.get('imageUrl') or ''
         out.append({'id': c['mint'], 'symbol': c.get('ticker') or '', 'name': c.get('name') or '', 'v24': v24, 'v7': v7,
-                    'platform': bool(c.get('platform'))})
+                    'platform': bool(c.get('platform')), 'address': c['mint'],
+                    'image': ('https://api.etchy.fun' + img) if img.startswith('/') else img})
     return out
 
 
@@ -311,7 +317,8 @@ def coins_stonkfun(p):
     pools = get('https://stonkfun.xyz/api/v2/platform-pools?sort=volume')['pools']
     agg = {}
     for x in pools:
-        a = agg.setdefault(x['mint'], {'id': x['mint'], 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': 0.0, 'platform': False})
+        a = agg.setdefault(x['mint'], {'id': x['mint'], 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': 0.0, 'platform': False,
+                                       'address': x['mint'], 'image': x.get('imageUrl') or ''})
         a['v24'] += float(x.get('volume24hUsd') or 0)
     return list(agg.values())
 
@@ -319,14 +326,21 @@ def coins_stonkfun(p):
 def coins_pons(p):
     items = get('https://ponsfamily.com/api/launches?sort=volume24h&limit=12')['items']
     # With sort=volume24h, PONS puts the 24h figure in rankedVolumeUsd (volumeUsd is all-time there).
+    def art(a):
+        a = a or ''
+        if a.startswith('ipfs://'):      # the gateway ponsfamily.com itself uses
+            return 'https://dbk-vercel.vercel.app/api/ipfs/content/' + a[len('ipfs://'):] + '?variant=compact'
+        return a
     return [{'id': x['address'].lower(), 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': float(x.get('rankedVolumeUsd') or 0),
-             'platform': x['address'].lower() == p['contract']['address'].lower()} for x in items]
+             'platform': x['address'].lower() == p['contract']['address'].lower(), 'address': x['address'].lower(), 'image': art(x.get('artwork'))}
+            for x in items]
 
 
 def coins_montra(p):
     toks = get('https://api.montramarkets.xyz/api/tokens?sort=volume&limit=12')['tokens']
     return [{'id': x['address'].lower(), 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': float(x.get('volume24hUsd') or 0),
-             'platform': x['address'].lower() == p['contract']['address'].lower()} for x in toks]
+             'platform': x['address'].lower() == p['contract']['address'].lower(), 'address': x['address'].lower(), 'image': x.get('imageUrl') or ''}
+            for x in toks]
 
 
 def pad24_montra():
@@ -336,6 +350,32 @@ def pad24_montra():
 COINS = {'etchy': coins_etchy, 'stonkfun': coins_stonkfun, 'pons': coins_pons, 'montra': coins_montra}
 PAD24 = {'etchy': pad24_etchy, 'montra': pad24_montra}
 COIN_SRC = {'etchy': 'etchy.fun (hourly candles)', 'stonkfun': 'stonkfun.xyz pools', 'pons': 'ponsfamily.com launches', 'montra': 'montramarkets.xyz tokens'}
+
+
+def coin_image(cid, url):
+    """Download a coin's image once into site/coins/ and return its site path.
+    Only raster images up to 400 KB; anything else gets no image."""
+    import hashlib
+    if not url or not url.startswith('https://'):
+        return None
+    base = hashlib.sha1(cid.encode()).hexdigest()[:16]
+    os.makedirs(COIN_IMG_DIR, exist_ok=True)
+    for ext in set(IMG_TYPES.values()):
+        if os.path.exists(os.path.join(COIN_IMG_DIR, base + ext)):
+            return f'coins/{base}{ext}'
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'image/*'})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            ctype = (r.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+            body = r.read(IMG_MAX + 1)
+    except Exception:  # noqa: BLE001
+        return None
+    ext = IMG_TYPES.get(ctype)
+    if not ext or len(body) > IMG_MAX or len(body) < 100:
+        return None
+    with open(os.path.join(COIN_IMG_DIR, base + ext), 'wb') as fh:
+        fh.write(body)
+    return f'coins/{base}{ext}'
 
 
 def tile7(series, now):
@@ -405,12 +445,20 @@ def update_top_coins(platforms, now, prev_top, checks):
         rows = []
         for c in coins:
             v7 = c.get('v7') if t == 'etchy' else tile7(h['coins'].get(c['id'], {}), now)
+            addr = c.get('address') or ''
             rows.append({'symbol': c['symbol'], 'name': c['name'], 'platform': c['platform'], 'v24': round(c['v24'], 2),
+                         'img': coin_image(c['id'], c.get('image')),
+                         'url': 'https://pump.fun/coin/' + addr if re.fullmatch(r'[A-Za-z0-9]{32,44}|0x[0-9a-fA-F]{40}', addr) else None,
                          'short': c['id'][:4] + '…' + c['id'][-4:],
                          'v7': None if v7 is None else round(v7, 2),
                          'share24': c['v24'] / pad24 if pad24 else None,
                          'share7': v7 / pad7 if (v7 is not None and pad7) else None})
         out[pid] = {'asOf': h.get('last'), 'source': COIN_SRC[t], 'pad24': pad24, 'pad7': pad7, 'coins': rows}
+    used = {r['img'].split('/')[-1] for t in out.values() for r in t['coins'] if r.get('img')}
+    if os.path.isdir(COIN_IMG_DIR):
+        for f in os.listdir(COIN_IMG_DIR):
+            if f not in used and not f.startswith('.'):
+                os.remove(os.path.join(COIN_IMG_DIR, f))
     os.makedirs(os.path.dirname(COIN_FILE), exist_ok=True)
     tmp = COIN_FILE + '.tmp'
     with open(tmp, 'w') as fh:

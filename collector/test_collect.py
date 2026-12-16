@@ -124,6 +124,7 @@ def run(tmp, override=None, keep=False):
     collect.OUT = os.path.join(tmp, 'latest.json')
     collect.MCAP_FILE = os.path.join(tmp, 'mcap.json')
     collect.COIN_FILE = os.path.join(tmp, 'coins.json')
+    collect.COIN_IMG_DIR = os.path.join(tmp, 'coinimg')
     if not keep:
         for f in (collect.OUT, collect.MCAP_FILE, collect.COIN_FILE):
             if os.path.exists(f):
@@ -270,4 +271,30 @@ m = T['montra']
 assert m['pad7'] == 7000.0 and m['coins'][0]['v7'] == 7 * 270.0 and abs(m['coins'][0]['share7'] - 0.27) < 1e-9, m
 assert T['pons']['coins'][0]['v7'] == 7 * 390.0
 print('PASS 9: top coins, shares and 7-day tiling')
+
+# 10. coin images are cached locally (raster only, size-capped) and coins link to pump.fun
+import io
+class FakeResp(io.BytesIO):
+    def __init__(self, body, ctype):
+        super().__init__(body); self.headers = {'Content-Type': ctype}
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+served = []
+def fake_open(req, timeout=0):
+    u = req.full_url; served.append(u)
+    if 'big' in u: return FakeResp(b'x' * 500_000, 'image/png')
+    if 'svg' in u: return FakeResp(b'<svg>' + b' ' * 200 + b'</svg>', 'image/svg+xml')
+    return FakeResp(b'\x89PNG' + b'0' * 300, 'image/png')
+real_open = collect.urllib.request.urlopen
+collect.urllib.request.urlopen = fake_open
+collect.COIN_IMG_DIR = os.path.join(tmp, 'coins')
+assert collect.coin_image('abc', 'https://x.test/a.png').startswith('coins/') and collect.coin_image('abc', 'https://x.test/a.png').endswith('.png')
+n = len(served); collect.coin_image('abc', 'https://x.test/a.png'); assert len(served) == n      # cached, no refetch
+assert collect.coin_image('big', 'https://x.test/big.png') is None and collect.coin_image('s', 'https://x.test/svg') is None
+assert collect.coin_image('h', 'http://x.test/a.png') is None and collect.coin_image('e', '') is None
+collect.urllib.request.urlopen = real_open
+T = run(tmp)['topCoins']
+assert T['etchy']['coins'][0]['url'] == 'https://pump.fun/coin/M1' or T['etchy']['coins'][0]['url'] is None
+assert T['pons']['coins'][1]['url'] == 'https://pump.fun/coin/' + ADDR['pons'].lower()
+print('PASS 10: coin images cached safely; pump.fun links')
 print('ALL TESTS PASSED')

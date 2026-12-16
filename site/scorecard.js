@@ -144,6 +144,16 @@ function growth() {
 }
 
 const tc = {pad: null, per: 'v24'};
+function coinCell(c, rows) {
+  const logo = c.img && /^coins\/[a-f0-9]{16}\.(png|jpg|webp|gif)$/.test(c.img)
+    ? `<img class="ci" src="${esc(c.img)}" alt="" width="30" height="30" loading="lazy">`
+    : `<span class="cf" aria-hidden="true">${esc((c.symbol || '?').slice(0, 1).toUpperCase())}</span>`;
+  const dup = rows.filter(r => r.symbol === c.symbol).length > 1 ? `<span class="nm">(${esc(c.short || '')})</span>` : '';
+  const inner = `${logo}<span><span class="sym">$${esc(c.symbol)}</span>${dup}<span class="nm">${esc(c.name)}</span>${c.platform ? '<span class="badge b-wait">platform token</span>' : ''}${c.url ? ' <span class="ext" aria-hidden="true">&#8599;</span>' : ''}</span>`;
+  return c.url && /^https:\/\/pump\.fun\/coin\/[A-Za-z0-9]+$/.test(c.url)
+    ? `<a class="coin" href="${esc(c.url)}" target="_blank" rel="noopener" title="Open $${esc(c.symbol)} on pump.fun">${inner}</a>`
+    : `<span class="coin" style="display:inline-flex;align-items:center;gap:10px">${inner}</span>`;
+}
 function topCoins() {
   const T = D.topCoins || {};
   const pads = D.platforms.filter(p => T[p.id]);
@@ -155,7 +165,7 @@ function topCoins() {
   const rows = [...t.coins].filter(c => c[key] != null).sort((a, b) => b[key] - a[key]).slice(0, 4);
   const anyShare = t.coins.some(c => c[sk] != null);
   let h = `<thead><tr><th>#</th><th>Coin</th><th>Volume, ${key === 'v24' ? '24h' : '7 days'}</th>${anyShare ? '<th>Share of pad volume</th>' : ''}</tr></thead><tbody>`;
-  h += rows.map((c, i) => `<tr style="--c:${p.color}"><td>${i + 1}</td><td><span class="sym">$${esc(c.symbol)}</span>${rows.filter(r => r.symbol === c.symbol).length > 1 ? `<span class="nm">(${esc(c.short || '')})</span>` : ''}<span class="nm">${esc(c.name)}</span>${c.platform ? '<span class="badge b-wait">platform token</span>' : ''}</td><td>${short(c[key])}</td>${anyShare ? `<td>${c[sk] == null ? 'n/a' : (c[sk] * 100).toFixed(1) + '%'}${c[sk] != null ? `<span class="sharebar"><i style="width:${Math.min(c[sk] * 100, 100).toFixed(1)}%"></i></span>` : ''}</td>` : ''}</tr>`).join('');
+  h += rows.map((c, i) => `<tr style="--c:${p.color}"><td>${i + 1}</td><td>${coinCell(c, rows)}</td><td>${short(c[key])}</td>${anyShare ? `<td>${c[sk] == null ? 'n/a' : (c[sk] * 100).toFixed(1) + '%'}${c[sk] != null ? `<span class="sharebar"><i style="width:${Math.min(c[sk] * 100, 100).toFixed(1)}%"></i></span>` : ''}</td>` : ''}</tr>`).join('');
   if (!rows.length) h += `<tr><td></td><td colspan="3" class="pend">7-day figures are still building: the site records each coin's 24h volume every hour and needs a full week of records.</td></tr>`;
   $('topcoins').innerHTML = h + '</tbody>';
   const asOf = t.asOf ? ctTime(new Date(t.asOf).getTime() / 1000) : 'n/a';
