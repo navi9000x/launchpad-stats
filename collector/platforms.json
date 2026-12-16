@@ -1,5 +1,5 @@
 {
-  "_help": "One entry per launchpad. To add one: pick a revenue source (most launchpads are on DefiLlama: find the slug at defillama.com/fees), its CoinGecko id, its token contract for the DexScreener price check, add a logo at site/assets/logo_<id>.png, and push. Colors should be distinct from the others. Optional \"buy\": {\"url\": \"...\", \"referral\": true/false} adds a Buy button; referral links are disclosed on the page. Optional \"burn\": {\"type\": ..., \"initialSupply\": n} reports tokens burned; types are etchy, stonkfun, pons, montra (add a fetcher in collect.py for new ones). Optional \"today\": {\"type\": \"source\"} shows today-so-far from the revenue source when it reports the current day.",
+  "_help": "One entry per launchpad. To add one: pick a revenue source (most launchpads are on DefiLlama: find the slug at defillama.com/fees), its CoinGecko id, its token contract for the DexScreener price check, add a logo at site/assets/logo_<id>.png, and push. Colors should be distinct from the others. Optional \"buy\": {\"url\": \"...\", \"referral\": true/false} adds a Buy button; referral links are disclosed on the page. Optional \"burn\": {\"type\": ..., \"initialSupply\": n} reports tokens burned; types are etchy, stonkfun, pons, montra (add a fetcher in collect.py for new ones). Optional \"today\": {\"type\": \"source\"} shows today-so-far from the revenue source when it reports the current day. Optional \"topcoins\": {\"type\": ...} adds the top-coins-by-volume list (types: etchy, stonkfun, pons, montra).",
   "platforms": [
     {
       "id": "etchy",
@@ -28,6 +28,9 @@
       },
       "today": {
         "type": "source"
+      },
+      "topcoins": {
+        "type": "etchy"
       }
     },
     {
@@ -64,6 +67,9 @@
       },
       "today": {
         "type": "stonkfun_scaled"
+      },
+      "topcoins": {
+        "type": "stonkfun"
       }
     },
     {
@@ -103,6 +109,9 @@
       },
       "today": {
         "type": "source"
+      },
+      "topcoins": {
+        "type": "pons"
       }
     },
     {
@@ -140,6 +149,9 @@
       },
       "today": {
         "type": "montra_api"
+      },
+      "topcoins": {
+        "type": "montra"
       }
     }
   ]

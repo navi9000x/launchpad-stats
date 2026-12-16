@@ -143,6 +143,27 @@ function growth() {
   $('growth').innerHTML = h + '</tbody>';
 }
 
+const tc = {pad: null, per: 'v24'};
+function topCoins() {
+  const T = D.topCoins || {};
+  const pads = D.platforms.filter(p => T[p.id]);
+  if (!pads.length) { $('tc-sec').hidden = true; return; }
+  if (!tc.pad || !T[tc.pad]) tc.pad = pads[0].id;
+  $('tc-pads').innerHTML = pads.map(p => `<button type="button" data-tcpad="${esc(p.id)}" aria-pressed="${p.id === tc.pad}" style="--c:${p.color}">${img(p, 18)}${esc(p.name)}</button>`).join('');
+  const p = D.platforms.find(x => x.id === tc.pad), t = T[tc.pad];
+  const key = tc.per, sk = key === 'v24' ? 'share24' : 'share7';
+  const rows = [...t.coins].filter(c => c[key] != null).sort((a, b) => b[key] - a[key]).slice(0, 4);
+  const anyShare = t.coins.some(c => c[sk] != null);
+  let h = `<thead><tr><th>#</th><th>Coin</th><th>Volume, ${key === 'v24' ? '24h' : '7 days'}</th>${anyShare ? '<th>Share of pad volume</th>' : ''}</tr></thead><tbody>`;
+  h += rows.map((c, i) => `<tr style="--c:${p.color}"><td>${i + 1}</td><td><span class="sym">$${esc(c.symbol)}</span><span class="nm">${esc(c.name)}</span>${c.platform ? '<span class="badge b-wait">platform token</span>' : ''}</td><td>${short(c[key])}</td>${anyShare ? `<td>${c[sk] == null ? 'n/a' : (c[sk] * 100).toFixed(1) + '%'}${c[sk] != null ? `<span class="sharebar"><i style="width:${Math.min(c[sk] * 100, 100).toFixed(1)}%"></i></span>` : ''}</td>` : ''}</tr>`).join('');
+  if (!rows.length) h += `<tr><td></td><td colspan="3" class="pend">7-day figures are still building: the site records each coin's 24h volume every hour and needs a full week of records.</td></tr>`;
+  $('topcoins').innerHTML = h + '</tbody>';
+  const asOf = t.asOf ? ctTime(new Date(t.asOf).getTime() / 1000) : 'n/a';
+  const tot = key === 'v24' ? t.pad24 : t.pad7;
+  const noShare = {stonkfun: 'StonkFun doesn\u2019t publish a comparable total, so no share is shown.', pons: 'PONS\u2019s published total includes stock-token trading, so a share would mislead; none is shown.'};
+  $('tc-note').textContent = `Volume from ${t.source}, as of ${asOf}.` + (tot ? ` ${p.name} total: ${short(tot)}.` : '') + (noShare[tc.pad] ? ' ' + noShare[tc.pad] : '') + (key === 'v7' && tc.pad !== 'etchy' ? ' 7-day = seven 24h readings taken 24 hours apart.' : '');
+}
+
 let dailyRows = 14;
 function dailyTable() {
   const P = D.platforms, rows = (D.recent || []).slice(0, dailyRows);
@@ -203,6 +224,7 @@ function meth() {
 <p><b>Today so far</b> is the current UTC day up to the last hourly update, so it is always partial. Etchy and PONS report it directly. StonkFun's is estimated: its site's gross fees so far, times DefiLlama's net-to-gross ratio over the last 7 days. Montra's is its own protocol fees priced at current token prices. Neither aggregator reports intraday.</p>
 <p><b>Price change</b> is CoinGecko's 7-day and 30-day token price change. Revenue growth compares the latest 7 or 30 days with the 7 or 30 days before.</p>
 <p><b>What changed</b> compares the latest 7-day window with the one ending a day earlier, plus records and the largest 24-hour market cap move.</p>
+<p><b>Top coins</b> ranks each launchpad's coins by trading volume as the launchpad reports it, over the last 24 hours or 7 days. Share = the coin's volume ÷ the launchpad's own total volume over the same period, shown only where the launchpad publishes a comparable total. Revenue per coin isn't published by any of these launchpads, so it isn't shown.</p>
 <p><b>Buy links</b> go to each coin's page on pump.fun. ${D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + esc(p.ticker)).join(', ') || 'None'} ${D.platforms.filter(p => p.buy && p.buy.referral).length === 1 ? 'uses' : 'use'} the site owner's referral link; the others are plain links. Links don't affect any numbers. Not financial advice.</p>
 <p><b>Not included:</b> trading volume. Volume definitions differ too much between platforms and pools to compare fairly, so this page tracks revenue only.</p>`;
 }
@@ -246,7 +268,7 @@ async function exportPanel(panel) {
   } finally { credit.remove(); btn.style.visibility = ''; }
 }
 
-function render() { changes(); growth(); dailyTable(); const r = D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + p.ticker); $('ref-note').textContent = r.length ? `${r.join(', ')} buy link is a referral link.` : ''; header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
+function render() { changes(); growth(); dailyTable(); topCoins(); const r = D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + p.ticker); $('ref-note').textContent = r.length ? `${r.join(', ')} buy link is a referral link.` : ''; header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !D) return;
@@ -257,6 +279,8 @@ document.addEventListener('click', e => {
       .finally(() => { b.disabled = false; if (b.textContent === '…') b.textContent = old; });
     return;
   }
+  if (b.dataset.tcpad) { tc.pad = b.dataset.tcpad; topCoins(); return; }
+  if (b.dataset.tc) { tc.per = b.dataset.tc; document.querySelectorAll('[data-tc]').forEach(x => x.setAttribute('aria-pressed', x === b)); topCoins(); return; }
   if (b.id === 'daily-more') { dailyRows = dailyRows > 14 ? 14 : 30; dailyTable(); return; }
   if (b.dataset.m) { ui.m = b.dataset.m; document.querySelectorAll('[data-m]').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); }
   if (b.dataset.r) { ui.r = +b.dataset.r; document.querySelectorAll('[data-r]').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); }

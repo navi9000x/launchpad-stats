@@ -23,6 +23,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, 'collector', 'platforms.json')
 OUT = os.path.join(ROOT, 'site', 'data', 'latest.json')
 MCAP_FILE = os.path.join(ROOT, 'site', 'data', 'mcap_history.json')
+COIN_FILE = os.path.join(ROOT, 'site', 'data', 'coin_history.json')
+ETCHY_COIN_EVERY_H = 3     # Etchy needs one candle call per coin, so refresh its list every 3 hours
 UA = ('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/131.0 Safari/537.36')
 CG_KEY = os.environ.get('COINGECKO_API_KEY', '').strip()
@@ -255,6 +257,144 @@ def make_val(d):
             return None
         return d.get(day, 0.0)
     return val
+
+
+# ---------------------------------------------------------------- top coins by volume
+# Each fetcher returns (coins, pad24) where coins = [{id, symbol, name, v24, v7?, platform}]
+# with v24 = rolling 24h USD volume as the pad reports it, and pad24 = the pad's own
+# rolling 24h total in the same terms, or None when it doesn't publish one.
+
+def coins_etchy(p):
+    lst = get('https://api.etchy.fun/api/coins?sort=volume&limit=20')['coins']
+    lst += get('https://api.etchy.fun/api/coins?sort=mcap&limit=8')['coins']
+    seen, out = set(), []
+    now = dt.datetime.now(dt.timezone.utc).timestamp()
+    for c in lst:
+        if c['mint'] in seen:
+            continue
+        seen.add(c['mint'])
+        SLEEP(1.0)       # gentle: one candle call per second
+        j = get(f"https://api.etchy.fun/api/coins/{c['mint']}/candles?interval=3600")
+        hours = j.get('usd') or []
+        v24 = sum(float(h['volume']) for h in hours if h['time'] >= now - 86400)
+        v7 = sum(float(h['volume']) for h in hours if h['time'] >= now - 7 * 86400)
+        out.append({'id': c['mint'], 'symbol': c.get('ticker') or '', 'name': c.get('name') or '', 'v24': v24, 'v7': v7,
+                    'platform': bool(c.get('platform'))})
+    return out
+
+
+def pad24_etchy():
+    return float(get('https://api.etchy.fun/api/v1/stats')['trading']['volume24hUsd'])
+
+
+def coins_stonkfun(p):
+    pools = get('https://stonkfun.xyz/api/v2/platform-pools?sort=volume')['pools']
+    agg = {}
+    for x in pools:
+        a = agg.setdefault(x['mint'], {'id': x['mint'], 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': 0.0, 'platform': False})
+        a['v24'] += float(x.get('volume24hUsd') or 0)
+    return list(agg.values())
+
+
+def coins_pons(p):
+    items = get('https://ponsfamily.com/api/launches?sort=volume24h&limit=12')['items']
+    return [{'id': x['address'].lower(), 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': float(x.get('volumeUsd') or 0),
+             'platform': x['address'].lower() == p['contract']['address'].lower()} for x in items]
+
+
+def coins_montra(p):
+    toks = get('https://api.montramarkets.xyz/api/tokens?sort=volume&limit=12')['tokens']
+    return [{'id': x['address'].lower(), 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': float(x.get('volume24hUsd') or 0),
+             'platform': x['address'].lower() == p['contract']['address'].lower()} for x in toks]
+
+
+def pad24_montra():
+    return float(get('https://api.montramarkets.xyz/api/stats')['volume24hUsd'])
+
+
+COINS = {'etchy': coins_etchy, 'stonkfun': coins_stonkfun, 'pons': coins_pons, 'montra': coins_montra}
+PAD24 = {'etchy': pad24_etchy, 'montra': pad24_montra}
+COIN_SRC = {'etchy': 'etchy.fun (hourly candles)', 'stonkfun': 'stonkfun.xyz pools', 'pons': 'ponsfamily.com launches', 'montra': 'montramarkets.xyz tokens'}
+
+
+def tile7(series, now):
+    """Rolling 7-day total from rolling-24h snapshots taken 24h apart: the seven
+    24h windows ending now, now-24h, ... now-144h tile the week exactly.
+    Each snapshot must be within 90 minutes of its target time."""
+    if not series:
+        return None
+    pts = sorted((dt.datetime.fromisoformat(k), v) for k, v in series.items())
+    total = 0.0
+    for k in range(7):
+        target = now - dt.timedelta(days=k)
+        best = min(pts, key=lambda kv: abs((kv[0] - target).total_seconds()))
+        if abs((best[0] - target).total_seconds()) > 90 * 60:
+            return None
+        total += best[1]
+    return total
+
+
+def update_top_coins(platforms, now, prev_top, checks):
+    hist = {}
+    if os.path.exists(COIN_FILE):
+        try:
+            hist = json.load(open(COIN_FILE))
+        except Exception:  # noqa: BLE001
+            hist = {}
+    stamp = now.replace(minute=0, second=0, microsecond=0).isoformat()
+    cutoff = (now - dt.timedelta(days=8)).isoformat()
+    out = {}
+    for p in platforms:
+        t = (p.get('topcoins') or {}).get('type')
+        if not t:
+            continue
+        pid = p['id']
+        h = hist.setdefault(pid, {'coins': {}, 'pad': {}, 'last': None, 'list': []})
+        due = True
+        if t == 'etchy' and h.get('last'):
+            due = (now - dt.datetime.fromisoformat(h['last'])).total_seconds() >= ETCHY_COIN_EVERY_H * 3600 - 600
+        try:
+            if due:
+                coins = sorted(COINS[t](p), key=lambda c: -c['v24'])[:12]
+                h['list'], h['last'] = coins, now.isoformat()
+                for c in coins:
+                    h['coins'].setdefault(c['id'], {})[stamp] = c['v24']
+            coins = h['list']
+            pad24 = None
+            if t in PAD24:
+                pad24 = PAD24[t]()
+                h['pad'][stamp] = pad24
+        except Exception as e:  # noqa: BLE001
+            checks.append({'pid': pid, 'check': 'Top coins', 'status': 'warn', 'detail': f'Coin list unavailable this run ({e}); showing the last one.'})
+            coins = h.get('list') or []
+            pad24 = None
+        for key in ('coins',):
+            for cid in list(h[key]):
+                h[key][cid] = {k: v for k, v in h[key][cid].items() if k >= cutoff}
+                if not h[key][cid]:
+                    del h[key][cid]
+        h['pad'] = {k: v for k, v in h['pad'].items() if k >= cutoff}
+        pad7 = tile7(h['pad'], now) if t in PAD24 else None
+        if pad24 is not None and h.get('last') and h['pad']:
+            # compare coins with the pad total from the same hour the coin list was taken
+            at = dt.datetime.fromisoformat(h['last'])
+            k = min(h['pad'], key=lambda s_: abs((dt.datetime.fromisoformat(s_) - at).total_seconds()))
+            if abs((dt.datetime.fromisoformat(k) - at).total_seconds()) <= 90 * 60:
+                pad24 = h['pad'][k]
+        rows = []
+        for c in coins:
+            v7 = c.get('v7') if t == 'etchy' else tile7(h['coins'].get(c['id'], {}), now)
+            rows.append({'symbol': c['symbol'], 'name': c['name'], 'platform': c['platform'], 'v24': round(c['v24'], 2),
+                         'v7': None if v7 is None else round(v7, 2),
+                         'share24': c['v24'] / pad24 if pad24 else None,
+                         'share7': v7 / pad7 if (v7 is not None and pad7) else None})
+        out[pid] = {'asOf': h.get('last'), 'source': COIN_SRC[t], 'pad24': pad24, 'pad7': pad7, 'coins': rows}
+    os.makedirs(os.path.dirname(COIN_FILE), exist_ok=True)
+    tmp = COIN_FILE + '.tmp'
+    with open(tmp, 'w') as fh:
+        json.dump(hist, fh, separators=(',', ':'))
+    os.replace(tmp, COIN_FILE)
+    return out
 
 
 # ---------------------------------------------------------------- market caps
@@ -506,6 +646,9 @@ def main():
             row['values'][x['id']] = None if any(v is None for v in vs) else round(sum(vs), 2)
         weeks.append(row)
 
+    # --- top coins per launchpad, by volume
+    top = update_top_coins(platforms, now, prev.get('topCoins') or {}, checks)
+
     # --- daily table: newest first, every day marked complete / in progress / waiting
     today = now.date().isoformat()
     recent = []
@@ -541,7 +684,7 @@ def main():
                    'prevStart': prevwin[0], 'prevEnd': prevwin[-1]},
         'totals': {'rev7': R, 'mcap': M},
         'mcapAt': max(x['mcapAt'] for x in plats), 'mcapStale': mcap_stale,
-        'axis': axis, 'weeks': weeks, 'changes': data_changes, 'recent': recent,
+        'axis': axis, 'weeks': weeks, 'changes': data_changes, 'recent': recent, 'topCoins': top,
         'today': {'date': now.date().isoformat(), 'hours': round(now.hour + now.minute / 60, 1)},
         'errors': errors, 'checks': checks,
         'platforms': plats,

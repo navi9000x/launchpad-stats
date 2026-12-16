@@ -43,7 +43,7 @@ def fake_get(url, kind='json', tries=3, headers=None):
             if isinstance(v, Exception):
                 raise v
             return v
-    if 'api.etchy.fun' in url:
+    if 'api.etchy.fun/api/etchy-token' in url:
         rows = [{'d': d, 'revenueUsd': 100.0} for d in EARLY] + [{'d': d, 'revenueUsd': v} for d, v in zip(DAYS, ETCHY)]
         rows.append({'d': '2026-12-15', 'revenueUsd': 900.0})
         return {'totals': {'revenueUsd': sum(r['revenueUsd'] for r in rows), 'burnedUnits': '119131520864295'}, 'days': rows}
@@ -59,6 +59,27 @@ def fake_get(url, kind='json', tries=3, headers=None):
                          for d, v in zip(DAYS + ['2026-12-15'], STONK_SITE + [10000.0])], 'page': {'nextCursor': None}}
     if 'stonkfun.xyz/api/v2/revenue/summary' in url:
         return {'totals': {'stonkBurnedTokens': 1e9 - MC['stonk-3'] / PRICE['stonk-3']}}
+    if 'api.etchy.fun/api/coins?sort=' in url:
+        return {'coins': [{'mint': 'M1', 'ticker': 'BROK', 'name': 'Brok', 'platform': False},
+                          {'mint': 'GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH', 'ticker': 'ETCHY', 'name': 'Etchy', 'platform': True}]}
+    if 'api.etchy.fun/api/coins/' in url and '/candles' in url:
+        n = Frozen.NOW.timestamp()
+        vol = 1000.0 if '/M1/' in url else 400.0
+        return {'usd': [{'time': n - 3600 * k, 'volume': vol} for k in range(1, 200)]}
+    if 'api.etchy.fun/api/v1/stats' in url:
+        return {'trading': {'volume24hUsd': 100000.0}}
+    if 'stonkfun.xyz/api/v2/platform-pools' in url:
+        return {'pools': [{'mint': 'S1', 'symbol': 'ODALL', 'name': 'Odall', 'volume24hUsd': 900.0},
+                          {'mint': 'S1', 'symbol': 'ODALL', 'name': 'Odall', 'volume24hUsd': 100.0},
+                          {'mint': 'S2', 'symbol': 'SKY', 'name': 'Sky', 'volume24hUsd': 500.0}]}
+    if 'ponsfamily.com/api/launches' in url:
+        return {'items': [{'address': '0xAAA', 'symbol': 'NOVA', 'name': 'Nova', 'volumeUsd': 390.0},
+                          {'address': ADDR['pons'], 'symbol': 'PONS', 'name': 'Pons', 'volumeUsd': 258.0}]}
+    if 'montramarkets.xyz/api/tokens' in url:
+        return {'tokens': [{'address': ADDR['montra'], 'symbol': 'MONTRA', 'name': 'Montra', 'volume24hUsd': 270.0},
+                           {'address': '0xBBB', 'symbol': 'TROY', 'name': 'Troy', 'volume24hUsd': 160.0}]}
+    if 'montramarkets.xyz/api/stats' in url and '/daily' not in url:
+        return {'volume24hUsd': 1000.0}
     if 'ponsfamily.com/api/analytics/burn' in url:
         return {'totals': {'ponsBurned': 1e9 - MC['pons'] / PRICE['pons']}}
     if 'montramarkets.xyz/api/buyback/series' in url:
@@ -102,8 +123,9 @@ def run(tmp, override=None, keep=False):
     collect._cache.clear()
     collect.OUT = os.path.join(tmp, 'latest.json')
     collect.MCAP_FILE = os.path.join(tmp, 'mcap.json')
+    collect.COIN_FILE = os.path.join(tmp, 'coins.json')
     if not keep:
-        for f in (collect.OUT, collect.MCAP_FILE):
+        for f in (collect.OUT, collect.MCAP_FILE, collect.COIN_FILE):
             if os.path.exists(f):
                 os.remove(f)
     collect.main()
@@ -219,4 +241,24 @@ spike = chart(MONTRA[:-1] + [MONTRA[-1] * 40])
 D8 = run(tmp, {'fees/montra?dataType=dailyRevenue': spike, 'fees/montra?dataType=dailyFees': chart([v * 50 for v in MONTRA])})
 assert any(c['check'] == 'Unusual day' and c['pid'] == 'montra' for c in D8['checks'])
 print('PASS 8: spike detection')
+
+# 9. top coins: aggregation, shares, platform flag, 7-day tiling over a week of runs
+T = {k: v for k, v in run(tmp)['topCoins'].items()}
+assert [c['symbol'] for c in T['stonkfun']['coins']] == ['ODALL', 'SKY'] and T['stonkfun']['coins'][0]['v24'] == 1000.0
+assert T['stonkfun']['coins'][0]['share24'] is None and T['stonkfun']['coins'][0]['v7'] is None
+e = T['etchy']['coins'][0]
+assert e['symbol'] == 'BROK' and e['v24'] == 24000.0 and e['v7'] == 168000.0 and abs(e['share24'] - 0.24) < 1e-9
+assert T['etchy']['coins'][1]['platform'] is True and T['pons']['coins'][1]['platform'] is True
+assert abs(T['montra']['coins'][0]['share24'] - 0.27) < 1e-9 and T['montra']['pad7'] is None
+start = Frozen.NOW
+plats = json.load(open(collect.CONFIG))['platforms']
+for day in range(1, 7):
+    Frozen.NOW = start + dt.timedelta(days=day, minutes=20)
+    collect._cache.clear()
+    T = collect.update_top_coins(plats, Frozen.NOW, {}, [])
+Frozen.NOW = start
+m = T['montra']
+assert m['pad7'] == 7000.0 and m['coins'][0]['v7'] == 7 * 270.0 and abs(m['coins'][0]['share7'] - 0.27) < 1e-9, m
+assert T['pons']['coins'][0]['v7'] == 7 * 390.0
+print('PASS 9: top coins, shares and 7-day tiling')
 print('ALL TESTS PASSED')

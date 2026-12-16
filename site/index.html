@@ -146,6 +146,26 @@ tr.cur td{font-weight:700}
 <button type="button" class="dlb more" id="daily-more">Show 30 days</button>
 </section>
 
+<style>
+.tc-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.tc-tabs button{display:inline-flex;align-items:center;gap:7px;font:600 13.5px Inter,sans-serif;color:var(--mut);background:transparent;border:1px solid var(--line);border-radius:999px;padding:0 13px;min-height:36px;cursor:pointer}
+#topcoins th:nth-child(2),#topcoins td:nth-child(2){text-align:left;width:50%}
+.tc-tabs img{width:18px;height:18px;border-radius:5px;object-fit:cover}
+.tc-tabs button[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#fff}
+#topcoins td:first-child{color:var(--dim);width:28px}
+#topcoins .sym{font-weight:700}
+#topcoins .nm{color:var(--mut);margin-left:6px}
+.sharebar{display:inline-block;vertical-align:middle;width:70px;height:7px;border-radius:4px;background:#2E2E33;margin-left:8px;overflow:hidden}
+.sharebar i{display:block;height:100%;background:var(--c)}
+</style>
+<section class="card bp" id="tc-sec" data-name="Top coins">
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><h2>Top coins by volume</h2><div class="cap">The 4 most traded coins on each launchpad and their share of its volume</div></div><button type="button" class="dlb dl-panel" aria-label="Download top coins as PNG">PNG</button></div>
+<div class="ctrl" style="margin-top:6px"><div class="tc-tabs" id="tc-pads" role="group" aria-label="Launchpad"></div>
+<div class="seg" role="group" aria-label="Period"><button type="button" data-tc="v24" aria-pressed="true">24h</button><button type="button" data-tc="v7" aria-pressed="false">7 days</button></div></div>
+<div class="scroll"><table id="topcoins"></table></div>
+<div class="cap" id="tc-note" style="margin-top:8px"></div>
+</section>
+
 <section class="card">
 <h2>Revenue growth vs price</h2>
 <div class="cap">Is the token price moving with the revenue? Revenue from each pad's source, price from CoinGecko</div>
