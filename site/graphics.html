@@ -34,6 +34,12 @@ button:focus-visible{outline:3px solid #FFB257;outline-offset:2px}
 .keybox{margin-top:40px;padding:18px;border:1px solid #3A2E25;border-radius:14px;background:#15110E}
 .keybox .ghead{margin-bottom:8px}
 #key{white-space:pre-wrap;margin:0;font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:#E8E0D8;overflow-x:auto}
+.pickrow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:18px 0 4px}
+.pickrow>span{font-size:14px;color:#B8ADA3}
+#picker{display:flex;flex-wrap:wrap;gap:8px}
+.pk{display:inline-flex;align-items:center;gap:8px;background:#15110E;color:#EDE6DE;border:1px solid #3A2E25;font-weight:600}
+.pk img{border-radius:6px;object-fit:cover}
+.pk[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#fff}
 footer{margin-top:40px;font-size:13px;color:#8E847B}
 footer a{color:#B8ADA3}
 </style>
@@ -46,7 +52,8 @@ footer a{color:#B8ADA3}
 </header>
 <div id="status"><span>Window: <b id="s-win">loading…</b></span><span>Updated: <b id="s-upd">…</b></span><span>Market caps: <b id="s-mc">…</b></span></div>
 <div id="warn" hidden></div>
-<nav><a href="#valuation">Revenue vs valuation</a><a href="#daily">Daily, all four</a><a href="#per1m">Per $1M market cap</a><a href="#etchy">Etchy daily</a><a href="#figures">Key figures</a></nav>
+<div class="pickrow"><span>Highlight</span><div id="picker" role="group" aria-label="Launchpad to highlight"></div></div>
+<nav><a href="#valuation">Revenue vs valuation</a><a href="#daily">Daily, all four</a><a href="#per1m">Per $1M market cap</a><a href="#focus">Daily, highlighted pad</a><a href="#figures">Key figures</a></nav>
 <div id="graphics"></div>
 <section class="keybox" id="figures"><div class="ghead"><h2>Key figures</h2><button type="button" id="copy">Copy</button></div><pre id="key"></pre></section>
 <footer>Same sources and checks as the <a href="./">scorecard</a>. StonkFun revenue is DefiLlama's figure after creator and reward payouts, so it compares like for like with the other three. Raw data: <a href="data/latest.json">latest.json</a>.</footer>
