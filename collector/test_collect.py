@@ -202,12 +202,20 @@ print('PASS 4: outage fallback')
 # 5. aggregator posts a trailing 0 for yesterday -> treated as not reported
 z = chart(MONTRA[:-1] + [0.0]); z2 = chart(MONTRA)
 STONK_LAST0 = chart(STONK_REV[:-1] + [0.0])
-D3 = run(tmp, {'fees/stonkfun?dataType=dailyRevenue': STONK_LAST0})
-assert D3['window']['end'] == '2026-12-13', D3['window']
+# 5a. DefiLlama hasn't posted StonkFun's Dec 14 but stonkfun.xyz has: estimate it, window moves
+D3 = run(tmp, {'fees/stonkfun?dataType=dailyRevenue': STONK_LAST0, 'fees/stonkfun?dataType=dailyFees': chart(STONK_FEES[:-1] + [0.0])})
+assert D3['window']['end'] == '2026-12-14', D3['window']
 r3 = {r['d']: r for r in D3['recent']}
-assert r3['2026-12-14']['cells']['stonkfun']['status'] == 'pending' and r3['2026-12-14']['cells']['etchy']['status'] == 'complete'
-assert any(c['check'] == 'Window' and 'StonkFun' in c['detail'] for c in D3['checks'])
-print('PASS 5: trailing zero waits, window note names the source')
+c14 = r3['2026-12-14']['cells']['stonkfun']
+ratio = sum(STONK_REV[6:13]) / sum(STONK_FEES[6:13])
+assert c14['status'] == 'complete' and c14['estimate'] and abs(c14['usd'] - STONK_SITE[13] * ratio) < 0.01, c14
+assert any(c['check'] == 'Estimated days' and '2026-12-14' in c['detail'] for c in D3['checks'])
+assert not [c for c in D3['checks'] if c['status'] in ('warn', 'fail')], [c for c in D3['checks'] if c['status'] in ('warn', 'fail')]
+# 5b. a source with no way to fill still holds the window and says so
+D3b = run(tmp, {'fees/montra?dataType=dailyRevenue': chart(MONTRA[:-1] + [0.0])})
+assert D3b['window']['end'] == '2026-12-13' and any(c['check'] == 'Window' and 'Montra' in c['detail'] for c in D3b['checks'])
+assert {r['d']: r for r in D3b['recent']}['2026-12-14']['cells']['montra']['status'] == 'pending'
+print('PASS 5: StonkFun gap filled from its own site; other lagging sources still wait')
 
 # 6. a real disagreement is flagged
 off = chart([v * 0.7 for v in PONS_LLAMA])

@@ -176,7 +176,7 @@ function dailyTable() {
     const t = D.today;
     const badge = live ? `<span class="badge b-live">In progress · ${t ? t.hours : '?'}h of 24h</span>`
       : waiting.length ? `<span class="badge b-wait" title="Waiting on ${esc(waiting.join(', '))}">Waiting on ${esc(waiting.join(', '))}</span>` : '';
-    const cell = c => c.status === 'complete' ? `<td>${short(c.usd)}</td>`
+    const cell = c => c.status === 'complete' ? `<td>${short(c.usd)}${c.estimate ? '<small>est.</small>' : ''}</td>`
       : c.status === 'partial' ? (c.usd == null ? '<td class="pend">not yet reported</td>' : `<td>${short(c.usd)}<small>${c.estimate ? 'est. so far' : 'so far'}</small></td>`)
       : c.status === 'pending' ? '<td class="pend">pending</td>' : '<td></td>';
     const vals = cs.filter(c => c.usd != null);
@@ -222,6 +222,7 @@ function meth() {
 <p><b>Mcap / yearly revenue</b> is market cap ÷ (7-day revenue × 52). It is a snapshot of one week's pace, not a forecast. A lower number means more revenue per dollar of market cap.</p>
 <p><b>Supply burned</b> is each project's own all-time count of its token burned, through buybacks and other burns: ${D.platforms.filter(p => p.burn).map(p => `$${esc(p.ticker)} ${tok(p.burn.tokens)}${p.burn.usd ? ' (' + short(p.burn.usd) + ' at today\'s price)' : ''}`).join(', ')}. The share is burned ÷ (current supply + burned). For coins with a known 1B starting supply, the data checks confirm that current supply plus burns adds back up to 1B.</p>
 <p><b>Today so far</b> is the current UTC day up to the last hourly update, so it is always partial. Etchy and PONS report it directly. StonkFun's is estimated: its site's gross fees so far, times DefiLlama's net-to-gross ratio over the last 7 days. Montra's is its own protocol fees priced at current token prices. Neither aggregator reports intraday.</p>
+<p><b>StonkFun's latest finished day</b> can be an estimate for a few hours after midnight UTC: stonkfun.xyz posts the day before DefiLlama does, so the site uses stonkfun.xyz's gross fees times DefiLlama's net-to-gross ratio from the prior 7 days, marked "est.", and swaps in DefiLlama's figure when it arrives.</p>
 <p><b>Price change</b> is CoinGecko's 7-day and 30-day token price change. Revenue growth compares the latest 7 or 30 days with the 7 or 30 days before.</p>
 <p><b>What changed</b> compares the latest 7-day window with the one ending a day earlier, plus records and the largest 24-hour market cap move.</p>
 <p><b>Top coins</b> ranks each launchpad's coins by trading volume as the launchpad reports it, over the last 24 hours or 7 days. Share = the coin's volume ÷ the launchpad's own total volume over the same period, shown only where the launchpad publishes a comparable total. Revenue per coin isn't published by any of these launchpads, so it isn't shown.</p>

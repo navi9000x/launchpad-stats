@@ -163,6 +163,26 @@ def src_pons(_cfg):
 SOURCES = {'etchy': src_etchy, 'defillama': src_defillama, 'pons': src_pons}
 
 
+def fill_stonkfun(d, today):
+    """Finished days stonkfun.xyz has posted but DefiLlama hasn't yet: estimate the
+    net figure as stonkfun.xyz gross x DefiLlama's net/gross ratio over the 7 days
+    before. Returns {day: usd}; DefiLlama's own figure replaces it once posted."""
+    last = last_reported(d)
+    rows = {r['date']: r for r in stonk_daily_raw()}
+    lf, lr = llama('stonkfun', 'dailyFees'), llama('stonkfun', 'dailyRevenue')
+    base = [dshift(last, -i) for i in range(7)]
+    f7, r7 = sum(lf.get(x, 0) for x in base), sum(lr.get(x, 0) for x in base)
+    if not f7:
+        return {}, None
+    ratio = r7 / f7
+    out = {}
+    for day, r in rows.items():
+        if last < day < today:
+            gross = float(r.get('feeIncomeUsd') or (float(r.get('revenueUsd') or 0) + float(r.get('stonkQuoteRevenueUsd') or 0)))
+            out[day] = gross * ratio
+    return out, ratio
+
+
 def montra_api_daily(montra_price):
     """Montra protocol fees per UTC day from its own API, priced at today's
     HYPE / KNTQ / MONTRA prices (the API reports raw token amounts only)."""
@@ -494,12 +514,22 @@ def main():
     checks, errors = [], []
 
     # --- revenue
-    daily, stale, fetched = {}, {}, {}
+    daily, stale, fetched, est_days = {}, {}, {}, {}
     for p in platforms:
         pid = p['id']
         try:
             daily[pid] = SOURCES[p['revenue']['type']](p)
             stale[pid], fetched[pid] = False, now.isoformat()
+            if p['revenue'].get('fillFrom') == 'stonkfun_gross':
+                try:
+                    filled, ratio = fill_stonkfun(daily[pid], now.date().isoformat())
+                    if filled:
+                        daily[pid].update(filled)
+                        est_days[pid] = sorted(filled)
+                        checks.append({'pid': pid, 'check': 'Estimated days', 'status': 'info',
+                                       'detail': f'{", ".join(est_days[pid])} estimated from stonkfun.xyz gross fees x {ratio:.1%} (DefiLlama net-to-gross, prior 7 days) until DefiLlama posts its figure.'})
+                except Exception as e:  # noqa: BLE001
+                    checks.append({'pid': pid, 'check': 'Estimated days', 'status': 'warn', 'detail': f'Could not fill recent days from stonkfun.xyz ({e}).'})
         except Exception as e:  # noqa: BLE001
             errors.append(f'{pid}: {e}')
             old = prev_p.get(pid)
@@ -602,6 +632,7 @@ def main():
             'multiple': mc['mcap'] / (rev7 * 52) if rev7 > 0 else None,
             'per1m': rev7 / (mc['mcap'] / 1e6),
             'fetchedAt': fetched[pid], 'stale': stale[pid],
+            'estDays': est_days.get(pid, []),
             'today': safe(lambda: today_so_far(p, now.date().isoformat(), daily[pid], prices, win)),
             'priceChg': {'24h': mc.get('chg24h'), '7d': mc.get('chg7d'), '30d': mc.get('chg30d')},
             'mcapChg24h': mc.get('mcapChg24h'),
@@ -665,7 +696,7 @@ def main():
             else:
                 v = vals[pid](day)
                 if v is not None:
-                    cells[pid] = {'usd': round(v, 2), 'status': 'complete', 'estimate': False}
+                    cells[pid] = {'usd': round(v, 2), 'status': 'complete', 'estimate': day in est_days.get(pid, [])}
                 elif day >= min(daily[pid]):
                     cells[pid] = {'usd': None, 'status': 'pending', 'estimate': False}
                 else:
@@ -678,7 +709,7 @@ def main():
     data_changes = changes(plats, axis, end, now)
 
     # --- cross-checks
-    run_checks(platforms, plats, daily, win, prices, dex, now, checks)
+    run_checks(platforms, plats, daily, win, prices, dex, now, checks, est_days)
 
     data = {
         'generatedAt': now.isoformat(),
@@ -775,7 +806,8 @@ def pct(a, b):
     return abs(a - b) / b if b else float('inf')
 
 
-def run_checks(platforms, plats, daily, win, prices, dex, now, checks):
+def run_checks(platforms, plats, daily, win, prices, dex, now, checks, est_days=None):
+    est_days = est_days or {}
     P = {x['id']: x for x in plats}
     for p in platforms:
         pid = p['id']
@@ -795,7 +827,8 @@ def run_checks(platforms, plats, daily, win, prices, dex, now, checks):
                 rows = stonk_daily_raw()
                 site = {r['date']: float(r.get('feeIncomeUsd') or (float(r.get('revenueUsd') or 0) + float(r.get('stonkQuoteRevenueUsd') or 0))) for r in rows}
                 lf = llama('stonkfun', 'dailyFees')
-                a, b = sum(site.get(d, 0) for d in win), sum(lf.get(d, 0) for d in win)
+                rep = [d for d in win if d in lf and d not in est_days.get(pid, [])]
+                a, b = sum(site.get(d, 0) for d in rep), sum(lf.get(d, 0) for d in rep)
                 diff = pct(b, a)
                 st = 'pass' if diff <= 0.08 else 'warn' if diff <= 0.2 else 'fail'
                 checks.append({'pid': pid, 'check': 'Gross fees: DefiLlama vs stonkfun.xyz', 'status': st,

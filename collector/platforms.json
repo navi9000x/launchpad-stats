@@ -45,7 +45,8 @@
           "stonkfun"
         ],
         "label": "Platform revenue after creator and reward payouts",
-        "site": "DefiLlama (stonkfun)"
+        "site": "DefiLlama (stonkfun)",
+        "fillFrom": "stonkfun_gross"
       },
       "crosscheck": {
         "type": "stonkfun_gross_vs_llama_fees"
