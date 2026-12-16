@@ -143,6 +143,33 @@ function growth() {
   $('growth').innerHTML = h + '</tbody>';
 }
 
+let dailyRows = 14;
+function dailyTable() {
+  const P = D.platforms, rows = (D.recent || []).slice(0, dailyRows);
+  const name = id => (P.find(p => p.id === id) || {}).name;
+  let h = '<thead><tr><th>Day (UTC)</th>' + P.map(p => `<th>${esc(p.name)}</th>`).join('') + '<th>Combined</th></tr></thead><tbody>';
+  for (const r of rows) {
+    const cs = P.map(p => r.cells[p.id] || {status: 'none'});
+    const live = cs.some(c => c.status === 'partial');
+    const waiting = P.filter(p => (r.cells[p.id] || {}).status === 'pending').map(p => p.name);
+    const t = D.today;
+    const badge = live ? `<span class="badge b-live">In progress · ${t ? t.hours : '?'}h of 24h</span>`
+      : waiting.length ? `<span class="badge b-wait" title="Waiting on ${esc(waiting.join(', '))}">Waiting on ${esc(waiting.join(', '))}</span>` : '';
+    const cell = c => c.status === 'complete' ? `<td>${short(c.usd)}</td>`
+      : c.status === 'partial' ? (c.usd == null ? '<td class="pend">not yet reported</td>' : `<td>${short(c.usd)}<small>${c.estimate ? 'est. so far' : 'so far'}</small></td>`)
+      : c.status === 'pending' ? '<td class="pend">pending</td>' : '<td></td>';
+    const vals = cs.filter(c => c.usd != null);
+    const complete = cs.every(c => c.status === 'complete' || c.status === 'none');
+    const tot = vals.length ? vals.reduce((a, c) => a + c.usd, 0) : null;
+    const totCell = tot == null ? '<td class="pend">—</td>' : complete ? `<td><b>${short(tot)}</b></td>` : `<td>${short(tot)}<small>partial</small></td>`;
+    h += `<tr class="${live ? 'live' : ''} ${r.inWindow ? 'win' : ''}"><td>${dS(r.d)}${badge}</td>` + cs.map(cell).join('') + totCell + '</tr>';
+  }
+  $('daily').innerHTML = h + '</tbody>';
+  const more = $('daily-more');
+  more.hidden = (D.recent || []).length <= 14;
+  more.textContent = dailyRows > 14 ? 'Show 14 days' : `Show ${Math.min(30, (D.recent || []).length)} days`;
+}
+
 function weeks() {
   const P = D.platforms, W = D.weeks.filter(w => P.some(p => w.values[p.id] != null));
   let h = '<thead><tr><th>7 days ending</th>' + P.map(p => `<th>${esc(p.name)}</th>`).join('') + '<th>Combined</th></tr></thead><tbody>';
@@ -219,7 +246,7 @@ async function exportPanel(panel) {
   } finally { credit.remove(); btn.style.visibility = ''; }
 }
 
-function render() { changes(); growth(); const r = D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + p.ticker); $('ref-note').textContent = r.length ? `${r.join(', ')} buy link is a referral link.` : ''; header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
+function render() { changes(); growth(); dailyTable(); const r = D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + p.ticker); $('ref-note').textContent = r.length ? `${r.join(', ')} buy link is a referral link.` : ''; header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !D) return;
@@ -230,6 +257,7 @@ document.addEventListener('click', e => {
       .finally(() => { b.disabled = false; if (b.textContent === '…') b.textContent = old; });
     return;
   }
+  if (b.id === 'daily-more') { dailyRows = dailyRows > 14 ? 14 : 30; dailyTable(); return; }
   if (b.dataset.m) { ui.m = b.dataset.m; document.querySelectorAll('[data-m]').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); }
   if (b.dataset.r) { ui.r = +b.dataset.r; document.querySelectorAll('[data-r]').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); }
   if (b.id === 'log') { ui.log = !ui.log; b.setAttribute('aria-pressed', ui.log); drawChart(); }

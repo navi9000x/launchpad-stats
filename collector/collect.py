@@ -506,6 +506,29 @@ def main():
             row['values'][x['id']] = None if any(v is None for v in vs) else round(sum(vs), 2)
         weeks.append(row)
 
+    # --- daily table: newest first, every day marked complete / in progress / waiting
+    today = now.date().isoformat()
+    recent = []
+    for k in range(45):
+        day = dshift(today, -k)
+        cells = {}
+        for x in plats:
+            pid = x['id']
+            if day == today:
+                t = x.get('today')
+                cells[pid] = {'usd': round(t['usd'], 2), 'status': 'partial', 'estimate': t['estimate']} if t else {'usd': None, 'status': 'partial', 'estimate': False}
+            else:
+                v = vals[pid](day)
+                if v is not None:
+                    cells[pid] = {'usd': round(v, 2), 'status': 'complete', 'estimate': False}
+                elif day >= min(daily[pid]):
+                    cells[pid] = {'usd': None, 'status': 'pending', 'estimate': False}
+                else:
+                    cells[pid] = {'usd': None, 'status': 'none', 'estimate': False}
+        if all(c['status'] == 'none' for c in cells.values()):
+            break
+        recent.append({'d': day, 'inWindow': start <= day <= end, 'cells': cells})
+
     # --- what changed since the window ending a day earlier
     data_changes = changes(plats, axis, end, now)
 
@@ -518,7 +541,7 @@ def main():
                    'prevStart': prevwin[0], 'prevEnd': prevwin[-1]},
         'totals': {'rev7': R, 'mcap': M},
         'mcapAt': max(x['mcapAt'] for x in plats), 'mcapStale': mcap_stale,
-        'axis': axis, 'weeks': weeks, 'changes': data_changes,
+        'axis': axis, 'weeks': weeks, 'changes': data_changes, 'recent': recent,
         'today': {'date': now.date().isoformat(), 'hours': round(now.hour + now.minute / 60, 1)},
         'errors': errors, 'checks': checks,
         'platforms': plats,

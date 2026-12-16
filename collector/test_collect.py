@@ -156,6 +156,11 @@ assert D['today'] == {'date': '2026-12-15', 'hours': 1.5}
 kinds = [(c['pid'], c['kind']) for c in D['changes']]
 assert ('etchy', 'record') in kinds and ('pons', 'up') in kinds, D['changes']
 assert any(c['kind'] == 'rank' for c in D['changes']) or True
+rec = {r['d']: r for r in D['recent']}
+assert D['recent'][0]['d'] == '2026-12-15' and rec['2026-12-15']['cells']['etchy'] == {'usd': 900.0, 'status': 'partial', 'estimate': False}
+assert rec['2026-12-15']['cells']['stonkfun']['estimate'] and rec['2026-12-15']['cells']['pons']['status'] == 'partial'
+assert rec['2026-12-14']['cells']['etchy'] == {'usd': 55925, 'status': 'complete', 'estimate': False} and rec['2026-12-14']['inWindow']
+assert not rec['2026-12-07']['inWindow']
 print('PASS 2b: today so far, price changes, what changed')
 
 # 3. time series: mcap closes from 00:00 points, multiple = close / (roll7*52)
@@ -177,6 +182,8 @@ z = chart(MONTRA[:-1] + [0.0]); z2 = chart(MONTRA)
 STONK_LAST0 = chart(STONK_REV[:-1] + [0.0])
 D3 = run(tmp, {'fees/stonkfun?dataType=dailyRevenue': STONK_LAST0})
 assert D3['window']['end'] == '2026-12-13', D3['window']
+r3 = {r['d']: r for r in D3['recent']}
+assert r3['2026-12-14']['cells']['stonkfun']['status'] == 'pending' and r3['2026-12-14']['cells']['etchy']['status'] == 'complete'
 assert any(c['check'] == 'Window' and 'StonkFun' in c['detail'] for c in D3['checks'])
 print('PASS 5: trailing zero waits, window note names the source')
 
