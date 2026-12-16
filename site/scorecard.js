@@ -107,14 +107,39 @@ function drawChart() {
     label: p.name, data: p.series[ui.m].slice(from).map(v => v == null ? null : (ui.log && v <= 0 ? null : v)),
     borderColor: p.color, backgroundColor: p.color, borderWidth: 2, pointRadius: n > 45 ? 0 : 2.5, pointHoverRadius: 4, tension: 0.2, spanGaps: false,
   }));
+  // Daily revenue only: a dotted segment from the last full day to today's revenue so far.
+  // Pads with no intraday figure yet (or zero) get no dotted line at all.
+  const t = D.today;
+  const soFar = ui.m === 'rev' && t && t.date > ax[ax.length - 1] ? D.platforms.filter(p => p.today && p.today.usd > 0) : [];
+  if (soFar.length) {
+    labels.push(dS(t.date) + ' (so far)');
+    datasets.forEach(d => d.data.push(null));
+    const last = labels.length - 1;
+    soFar.forEach(p => {
+      const data = Array(labels.length).fill(null);
+      const prev = p.series.rev[ax.length - 1];
+      if (prev != null && !(ui.log && prev <= 0)) data[last - 1] = prev;
+      data[last] = p.today.usd;
+      datasets.push({label: p.name, soFar: true, est: !!p.today.estimate, data,
+        borderColor: p.color, backgroundColor: '#18181B', borderWidth: 2, borderDash: [5, 5], tension: 0,
+        pointRadius: c => c.dataIndex === last ? 3.5 : 0, pointHoverRadius: 5, pointBorderWidth: 2, spanGaps: false});
+    });
+  }
+  const last = labels.length - 1;
   const opts = {
     responsive: true, maintainAspectRatio: false, animation: false, devicePixelRatio: Math.max(2, window.devicePixelRatio || 1),
     interaction: {mode: 'index', intersect: false},
     plugins: {
-      legend: {position: 'bottom', labels: {color: '#D4D4D8', boxWidth: 12, boxHeight: 12, useBorderRadius: true, borderRadius: 3, padding: 16, font: {family: 'Inter', size: 13}}},
+      legend: {position: 'bottom',
+        onClick: (e, item, lg) => { const ch = lg.chart, name = ch.data.datasets[item.datasetIndex].label, show = !ch.isDatasetVisible(item.datasetIndex);
+          ch.data.datasets.forEach((d, i) => { if (d.label === name) ch.setDatasetVisibility(i, show); }); ch.update(); },
+        labels: {filter: (it, data) => !data.datasets[it.datasetIndex].soFar, color: '#D4D4D8', boxWidth: 12, boxHeight: 12, useBorderRadius: true, borderRadius: 3, padding: 16, font: {family: 'Inter', size: 13}}},
       tooltip: {backgroundColor: '#0F0F11', borderColor: '#3F3F46', borderWidth: 1, padding: 10, titleFont: {family: 'Inter', weight: '600'}, bodyFont: {family: 'Inter'},
+        filter: c => !c.dataset.soFar || c.dataIndex === last,
         itemSort: (a, b) => (b.raw ?? -1) - (a.raw ?? -1),
-        callbacks: {label: c => ` ${c.dataset.label}: ${c.raw == null ? 'n/a' : M.fmt(c.raw)}`}},
+        callbacks: {
+          title: items => items.length && items[0].dataIndex === last && soFar.length ? `${dS(t.date)}, so far (${t.hours} of 24h UTC)` : items[0]?.label,
+          label: c => ` ${c.dataset.label}${c.dataset.est ? ' (est.)' : ''}: ${c.raw == null ? 'n/a' : M.fmt(c.raw)}`}},
     },
     scales: {
       x: {ticks: {color: '#A1A1AA', maxRotation: 0, autoSkipPadding: 18, font: {family: 'Inter', size: 12}}, grid: {display: false}},
