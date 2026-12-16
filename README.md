@@ -46,6 +46,10 @@ The site also flags isolated one-day spikes and any source that couldn't be reac
 
 The free public CoinGecko API works, but it is rate-limited and shared. For more reliable history, create a free Demo key at coingecko.com/en/api. Add it under **Settings → Secrets and variables → Actions** as `COINGECKO_API_KEY`.
 
+## Privacy
+
+Keys live only in GitHub's encrypted Actions secrets, never in the repo. Before every data commit, `collector/privacy_check.py` scans every tracked file and data file for secret values, key and token formats, and email addresses (GitHub no-reply addresses are allowed). If it finds anything, the run stops before committing. You can run it locally the same way.
+
 ## Tests
 
 `python collector/test_collect.py` runs offline before every fetch. It replays the Dec 8–14 figures and covers outages, lagging sources, disagreements and spikes.
