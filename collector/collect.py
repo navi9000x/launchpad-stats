@@ -161,6 +161,49 @@ def src_pons(_cfg):
 SOURCES = {'etchy': src_etchy, 'defillama': src_defillama, 'pons': src_pons}
 
 
+def montra_api_daily(montra_price):
+    """Montra protocol fees per UTC day from its own API, priced at today's
+    HYPE / KNTQ / MONTRA prices (the API reports raw token amounts only)."""
+    def f():
+        rows = get('https://api.montramarkets.xyz/api/stats/daily')['days']
+        b = get('https://api.montramarkets.xyz/api/buyback')
+        return rows, b
+    rows, b = cached('montra_api', f)
+    px = {'0x0000000000000000000000000000000000000000': float(b['hype']['usd']),
+          b['kntq']['address'].lower(): float(b['kntq']['usd'])}
+    if montra_price:
+        px[b['token']['address'].lower()] = montra_price
+    out = {}
+    for r in rows:
+        p = px.get(r['quote'].lower())
+        if p is not None:
+            out[r['day']] = out.get(r['day'], 0.0) + int(r['protocolFees']) / 1e18 * p
+    return out
+
+
+def today_so_far(p, day, daily_pid, prices, win):
+    t = (p.get('today') or {}).get('type')
+    if t == 'source':
+        v = daily_pid.get(day)
+        return None if v is None else {'usd': v, 'estimate': False, 'how': p['revenue']['site']}
+    if t == 'stonkfun_scaled':
+        rows = {r['date']: r for r in stonk_daily_raw()}
+        r = rows.get(day)
+        if not r:
+            return None
+        gross = lambda x: float(x.get('feeIncomeUsd') or (float(x.get('revenueUsd') or 0) + float(x.get('stonkQuoteRevenueUsd') or 0)))  # noqa: E731
+        lf, lr = llama('stonkfun', 'dailyFees'), llama('stonkfun', 'dailyRevenue')
+        f7, r7 = sum(lf.get(d, 0) for d in win), sum(lr.get(d, 0) for d in win)
+        if not f7:
+            return None
+        return {'usd': gross(r) * r7 / f7, 'estimate': True,
+                'how': f'stonkfun.xyz gross so far x {r7/f7:.0%} (DefiLlama net-to-gross, last 7 days)'}
+    if t == 'montra_api':
+        v = montra_api_daily(prices.get(p['id'], {}).get('price')).get(day)
+        return None if v is None else {'usd': v, 'estimate': True, 'how': 'montramarkets.xyz fees at current token prices'}
+    return None
+
+
 # ---------------------------------------------------------------- burns
 # Each returns the all-time number of the platform token burned, in tokens,
 # as reported by the project itself.
@@ -218,15 +261,22 @@ def make_val(d):
 
 def fetch_prices(platforms):
     ids = ','.join(p['coingecko'] for p in platforms)
-    j = cg(f'/simple/price?ids={ids}&vs_currencies=usd&include_market_cap=true&include_last_updated_at=true')
+    rows = cg(f'/coins/markets?vs_currency=usd&ids={ids}&price_change_percentage=24h,7d,30d')
+    byid = {r['id']: r for r in rows}
     out = {}
     for p in platforms:
-        x = j.get(p['coingecko']) or {}
-        mc = x.get('usd_market_cap')
+        x = byid.get(p['coingecko']) or {}
+        mc = x.get('market_cap')
         if not mc or mc <= 0:
             raise RuntimeError(f"coingecko: no market cap for {p['coingecko']}")
-        out[p['id']] = {'mcap': float(mc), 'price': float(x.get('usd') or 0),
-                        'at': int(x.get('last_updated_at') or time.time())}
+        at = x.get('last_updated')
+        at = int(dt.datetime.fromisoformat(at.replace('Z', '+00:00')).timestamp()) if at else int(time.time())
+        chg = lambda k: None if x.get(k) is None else float(x[k]) / 100  # noqa: E731
+        out[p['id']] = {'mcap': float(mc), 'price': float(x.get('current_price') or 0), 'at': at,
+                        'chg24h': chg('price_change_percentage_24h_in_currency'),
+                        'chg7d': chg('price_change_percentage_7d_in_currency'),
+                        'chg30d': chg('price_change_percentage_30d_in_currency'),
+                        'mcapChg24h': chg('market_cap_change_percentage_24h')}
     return out
 
 
@@ -410,6 +460,10 @@ def main():
             'multiple': mc['mcap'] / (rev7 * 52) if rev7 > 0 else None,
             'per1m': rev7 / (mc['mcap'] / 1e6),
             'fetchedAt': fetched[pid], 'stale': stale[pid],
+            'today': safe(lambda: today_so_far(p, now.date().isoformat(), daily[pid], prices, win)),
+            'priceChg': {'24h': mc.get('chg24h'), '7d': mc.get('chg7d'), '30d': mc.get('chg30d')},
+            'mcapChg24h': mc.get('mcapChg24h'),
+            'rev30': sum30(val, end, 0), 'prev30': sum30(val, end, 30),
             'burn': burn_info(p, burns.get(pid), mc, hist.get(pid, {}).get('burn', {}), today),
             'buy': p['buy'] if (p.get('buy') or {}).get('url', '').startswith('https://') else None,
         })
@@ -452,6 +506,9 @@ def main():
             row['values'][x['id']] = None if any(v is None for v in vs) else round(sum(vs), 2)
         weeks.append(row)
 
+    # --- what changed since the window ending a day earlier
+    data_changes = changes(plats, axis, end, now)
+
     # --- cross-checks
     run_checks(platforms, plats, daily, win, prices, dex, now, checks)
 
@@ -461,7 +518,8 @@ def main():
                    'prevStart': prevwin[0], 'prevEnd': prevwin[-1]},
         'totals': {'rev7': R, 'mcap': M},
         'mcapAt': max(x['mcapAt'] for x in plats), 'mcapStale': mcap_stale,
-        'axis': axis, 'weeks': weeks,
+        'axis': axis, 'weeks': weeks, 'changes': data_changes,
+        'today': {'date': now.date().isoformat(), 'hours': round(now.hour + now.minute / 60, 1)},
         'errors': errors, 'checks': checks,
         'platforms': plats,
     }
@@ -479,6 +537,57 @@ def main():
     for c in checks:
         if c['status'] in ('warn', 'fail'):
             print(f"  CHECK {c['status'].upper()}: {c['pid']} {c['check']}: {c['detail']}")
+
+
+def changes(plats, axis, end, now):
+    """Neutral, factual notes on what moved. Compares the 7-day window ending
+    `end` with the one ending a day earlier."""
+    out = []
+    if len(axis) < 9:
+        return out
+    i = len(axis) - 1
+    cur = {x['id']: x['series']['roll7'][i] for x in plats}
+    old = {x['id']: x['series']['roll7'][i - 1] for x in plats}
+    name = {x['id']: x['name'] for x in plats}
+    if all(v is not None for v in list(cur.values()) + list(old.values())):
+        rc = {k: r + 1 for r, k in enumerate(sorted(cur, key=lambda k: -cur[k]))}
+        ro = {k: r + 1 for r, k in enumerate(sorted(old, key=lambda k: -old[k]))}
+        for k in rc:
+            if rc[k] < ro[k]:
+                out.append({'pid': k, 'kind': 'rank', 'text': f'{name[k]} moved up to #{rc[k]} in 7-day revenue (from #{ro[k]}).'})
+        moves = {k: cur[k] / old[k] - 1 for k in cur if old[k]}
+        if moves:
+            up = max(moves, key=moves.get)
+            dn = min(moves, key=moves.get)
+            if moves[up] > 0.005:
+                out.append({'pid': up, 'kind': 'up', 'text': f'{name[up]} 7-day revenue {moves[up]:+.0%} vs the window a day earlier, the biggest rise.'})
+            if moves[dn] < -0.005 and dn != up:
+                out.append({'pid': dn, 'kind': 'down', 'text': f'{name[dn]} 7-day revenue {moves[dn]:+.0%} vs the window a day earlier, the biggest drop.'})
+    for x in plats:
+        if x['latestIsRecord']:
+            out.append({'pid': x['id'], 'kind': 'record', 'text': f'{x["name"]} had its highest revenue day on record: ${x["latest"]:,.0f} on {dt.date.fromisoformat(end).strftime("%b %-d")}.'})
+    mc = {x['id']: x.get('mcapChg24h') for x in plats if x.get('mcapChg24h') is not None}
+    if mc:
+        k = max(mc, key=lambda k: abs(mc[k]))
+        if abs(mc[k]) >= 0.03:
+            out.append({'pid': k, 'kind': 'up' if mc[k] > 0 else 'down', 'text': f'{name[k]} market cap {mc[k]:+.1%} in the last 24 hours, the biggest move.'})
+    for x in plats:
+        b = x.get('burn') or {}
+        if b.get('d7'):
+            out.append({'pid': x['id'], 'kind': 'burn', 'text': f'{x["name"]} burned {b["d7"]/1e6:,.2f}M ${x["ticker"]} in the last 7 days.'})
+    return out
+
+
+def safe(fn):
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def sum30(val, end, offset):
+    vs = [val(dshift(end, -offset - i)) for i in range(30)]
+    return None if any(v is None for v in vs) else round(sum(vs), 2)
 
 
 def burn_info(p, b, mc, h, today):
@@ -532,6 +641,14 @@ def run_checks(platforms, plats, daily, win, prices, dex, now, checks):
                 st = 'pass' if diff <= tol else 'warn' if diff <= tol * 2.5 else 'fail'
                 checks.append({'pid': pid, 'check': 'Revenue: first-party vs DefiLlama', 'status': st,
                                'detail': f'7-day ${a:,.0f} ({p["revenue"]["site"]}) vs ${b:,.0f} (DefiLlama {"+".join(cc["slugs"])}), {diff*100:.1f}% apart.'})
+            if cc.get('type') == 'montra_api_vs_llama':
+                own = montra_api_daily(prices.get(pid, {}).get('price'))
+                a, b = x['rev7'], sum(own.get(d, 0) for d in win)
+                diff = pct(b, a)
+                tol = cc.get('tolerance', 0.1)
+                st = 'pass' if diff <= tol else 'warn' if diff <= tol * 2.5 else 'fail'
+                checks.append({'pid': pid, 'check': 'Revenue: DefiLlama vs montramarkets.xyz', 'status': st,
+                               'detail': f'7-day ${a:,.0f} (DefiLlama) vs ${b:,.0f} (montramarkets.xyz protocol fees at current token prices), {diff*100:.1f}% apart.'})
             if cc.get('type') == 'llama_revenue_le_fees':
                 lf = llama(p['revenue']['slugs'][0], 'dailyFees')
                 bad = [d for d in win if daily[pid].get(d, 0) > lf.get(d, float('inf')) * 1.001]

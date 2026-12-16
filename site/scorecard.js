@@ -34,6 +34,7 @@ function ago(iso) {
 const buyLink = p => p.buy && /^https:\/\//.test(p.buy.url) ? `<a class="buy" href="${esc(p.buy.url)}" target="_blank" rel="noopener${p.buy.referral ? ' sponsored' : ''}">Buy $${esc(p.ticker)} on ${esc(p.buy.label || 'pump.fun')} &#8599;</a>` : '';
 const tok = x => x >= 1e9 ? (x / 1e9).toFixed(2) + 'B' : x >= 1e6 ? (x / 1e6).toFixed(1) + 'M' : x >= 1e3 ? (x / 1e3).toFixed(1) + 'K' : Math.round(x).toString();
 const burnTxt = p => !p.burn ? 'n/a' : `${tok(p.burn.tokens)}${p.burn.share != null ? ' · ' + (p.burn.share * 100).toFixed(1) + '%' : ''}`;
+const pc = x => x == null ? 'n/a' : `<span class="${x >= 0 ? 'up' : 'down'}">${x >= 0 ? '+' : ''}${(x * 100).toFixed(Math.abs(x) < 0.1 ? 1 : 0)}%</span>`;
 const COLOR = {pass: 'var(--ok)', warn: 'var(--warn)', fail: 'var(--bad)', info: 'var(--dim)'};
 const img = (p, s) => `<img src="${esc(p.logo)}" alt="" width="${s}" height="${s}">`;
 
@@ -66,8 +67,10 @@ function cards() {
 <div class="row"><span>7d revenue</span><b>${short(p.rev7)}</b></div>
 <div class="row"><span>Annualized revenue</span><b>${short(p.rev7 * 52)}</b></div>
 <div class="row"><span>${dS(end)} revenue</span><b>${short(p.latest)}</b></div>
+<div class="row"><span>Today so far${p.today && p.today.estimate ? ' (est.)' : ''}</span><b title="${esc(p.today ? p.today.how : 'Not reported intraday')}">${p.today ? short(p.today.usd) : 'n/a'}</b></div>
 <div class="row"><span>Mcap / yearly revenue</span><b>${mult(p.multiple)}</b></div>
 <div class="row"><span>Week over week</span>${chg(p.wow)}</div>
+<div class="row"><span>Price, 7 days</span><b>${pc(p.priceChg && p.priceChg['7d'])}</b></div>
 <div class="row"><span>Supply burned</span><b>${burnTxt(p)}</b></div>
 </div>${buyLink(p)}</div>`).join('');
 }
@@ -123,6 +126,23 @@ function drawChart() {
   chart = new Chart($('chart'), {type: 'line', data: {labels, datasets}, options: opts});
 }
 
+function changes() {
+  const C = D.changes || [];
+  const col = id => (D.platforms.find(p => p.id === id) || {}).color || '#71717A';
+  const icon = {up: '▲', down: '▼', record: '★', rank: '↑', burn: '◆'};
+  $('changes').innerHTML = C.length ? C.map(c => `<li style="--c:${col(c.pid)}"><span class="ic">${icon[c.kind] || '•'}</span>${esc(c.text)}</li>`).join('') : '<li>No notable changes since yesterday’s window.</li>';
+  const t = D.today;
+  $('today-note').textContent = t ? `Today so far covers ${t.hours} of 24 hours (UTC ${t.date}). Estimates are marked; see How the numbers work.` : '';
+}
+
+function growth() {
+  const P = D.platforms;
+  const g = (a, b) => a != null && b ? a / b - 1 : null;
+  let h = '<thead><tr><th>Launchpad</th><th>Revenue, 7d vs prior 7d</th><th>Price, 7 days</th><th>Revenue, 30d vs prior 30d</th><th>Price, 30 days</th></tr></thead><tbody>';
+  h += P.map(p => `<tr><td><span style="display:inline-flex;align-items:center;gap:8px">${img(p, 20)}${esc(p.name)}</span></td><td>${pc(p.wow)}</td><td>${pc(p.priceChg && p.priceChg['7d'])}</td><td>${pc(g(p.rev30, p.prev30))}</td><td>${pc(p.priceChg && p.priceChg['30d'])}</td></tr>`).join('');
+  $('growth').innerHTML = h + '</tbody>';
+}
+
 function weeks() {
   const P = D.platforms, W = D.weeks.filter(w => P.some(p => w.values[p.id] != null));
   let h = '<thead><tr><th>7 days ending</th>' + P.map(p => `<th>${esc(p.name)}</th>`).join('') + '<th>Combined</th></tr></thead><tbody>';
@@ -153,11 +173,14 @@ function meth() {
 <p><b>Market cap</b> is CoinGecko's circulating market cap, updated hourly. Each one is cross-checked against DexScreener's pool prices. History charts use each day's close at 00:00 UTC.</p>
 <p><b>Mcap / yearly revenue</b> is market cap ÷ (7-day revenue × 52). It is a snapshot of one week's pace, not a forecast. A lower number means more revenue per dollar of market cap.</p>
 <p><b>Supply burned</b> is each project's own all-time count of its token burned, through buybacks and other burns: ${D.platforms.filter(p => p.burn).map(p => `$${esc(p.ticker)} ${tok(p.burn.tokens)}${p.burn.usd ? ' (' + short(p.burn.usd) + ' at today\'s price)' : ''}`).join(', ')}. The share is burned ÷ (current supply + burned). For coins with a known 1B starting supply, the data checks confirm that current supply plus burns adds back up to 1B.</p>
+<p><b>Today so far</b> is the current UTC day up to the last hourly update, so it is always partial. Etchy and PONS report it directly. StonkFun's is estimated: its site's gross fees so far, times DefiLlama's net-to-gross ratio over the last 7 days. Montra's is its own protocol fees priced at current token prices. Neither aggregator reports intraday.</p>
+<p><b>Price change</b> is CoinGecko's 7-day and 30-day token price change. Revenue growth compares the latest 7 or 30 days with the 7 or 30 days before.</p>
+<p><b>What changed</b> compares the latest 7-day window with the one ending a day earlier, plus records and the largest 24-hour market cap move.</p>
 <p><b>Buy links</b> go to each coin's page on pump.fun. ${D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + esc(p.ticker)).join(', ') || 'None'} ${D.platforms.filter(p => p.buy && p.buy.referral).length === 1 ? 'uses' : 'use'} the site owner's referral link; the others are plain links. Links don't affect any numbers. Not financial advice.</p>
 <p><b>Not included:</b> trading volume. Volume definitions differ too much between platforms and pools to compare fairly, so this page tracks revenue only.</p>`;
 }
 
-function render() { const r = D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + p.ticker); $('ref-note').textContent = r.length ? `${r.join(', ')} buy link is a referral link.` : ''; header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
+function render() { changes(); growth(); const r = D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + p.ticker); $('ref-note').textContent = r.length ? `${r.join(', ')} buy link is a referral link.` : ''; header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !D) return;

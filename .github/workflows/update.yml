@@ -51,6 +51,13 @@ jobs:
           git pull --rebase --autostash origin main
           git push
 
+      - name: Render the live share card (falls back to the static card on failure)
+        continue-on-error: true
+        run: |
+          pip install --quiet playwright pillow
+          python -m playwright install --with-deps chromium > /dev/null
+          python tools/render_share.py
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -52,12 +52,15 @@ button:focus-visible{outline:3px solid #FFB257;outline-offset:2px}
 .pk{display:inline-flex;align-items:center;gap:8px;background:#15110E;color:#EDE6DE;border:1px solid #3A2E25;font-weight:600}
 .pk img{border-radius:6px;object-fit:cover}
 .pk[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#fff}
+.back{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;margin-bottom:14px;border:1px solid #3A2E25;border-radius:999px;color:#EDE6DE;text-decoration:none;font-weight:600;font-size:14.5px}
+.back:hover,.back:focus-visible{background:#1F1813;outline:none}
 footer{margin-top:40px;font-size:13px;color:#8E847B}
 footer a{color:#B8ADA3}
 </style>
 </head>
 <body>
 <div class="wrap">
+<a class="back" href="./">&#8592; Back to the launchpad scorecard</a>
 <header>
 <h1>Post graphics</h1>
 <p>Ready-to-post images for Etchy, StonkFun, PONS and Montra from the same hourly data. Each downloads as a 2x PNG. <a href="./" style="color:#F7931A">Back to the scorecard</a></p>
@@ -68,6 +71,7 @@ footer a{color:#B8ADA3}
 <nav><a href="#valuation">Revenue vs valuation</a><a href="#daily">Daily, all four</a><a href="#per1m">Per $1M market cap</a><a href="#focus">Daily, highlighted pad</a><a href="#figures">Key figures</a></nav>
 <div id="graphics"></div>
 <section class="keybox" id="figures"><div class="ghead"><h2>Key figures</h2><button type="button" id="copy">Copy</button></div><pre id="key"></pre></section>
+<a class="back" href="./" style="margin-top:36px">&#8592; Back to the launchpad scorecard</a>
 <footer>Made by <a href="https://x.com/navi9000x" target="_blank" rel="noopener">@navi9000x</a> · <a href="https://pump.fun/u/navi9000x" target="_blank" rel="noopener">My pump.fun trades</a> · Same sources and checks as the <a href="./">scorecard</a>. StonkFun revenue is DefiLlama's figure after creator and reward payouts, so it compares like for like with the other three. Raw data: <a href="data/latest.json">latest.json</a>.</footer>
 </div>
 <script src="assets/runes.js"></script>

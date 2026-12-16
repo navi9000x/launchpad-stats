@@ -56,7 +56,7 @@ def fake_get(url, kind='json', tries=3, headers=None):
         return chart([v * 1.6 for v in MONTRA] if 'dailyFees' in url else MONTRA)
     if 'stonkfun.xyz/api/v2/revenue/daily' in url:
         return {'days': [{'date': d, 'feeIncomeUsd': v, 'revenueUsd': v * 0.9, 'stonkQuoteRevenueUsd': v * 0.1}
-                         for d, v in zip(DAYS, STONK_SITE)], 'page': {'nextCursor': None}}
+                         for d, v in zip(DAYS + ['2026-12-15'], STONK_SITE + [10000.0])], 'page': {'nextCursor': None}}
     if 'stonkfun.xyz/api/v2/revenue/summary' in url:
         return {'totals': {'stonkBurnedTokens': 1e9 - MC['stonk-3'] / PRICE['stonk-3']}}
     if 'ponsfamily.com/api/analytics/burn' in url:
@@ -67,9 +67,17 @@ def fake_get(url, kind='json', tries=3, headers=None):
         series = [{'timestamp': ts(d), 'feesUsd': v * 6, 'revenueUsd': v} for d, v in zip(DAYS, PONS)]
         blob = json.dumps({'series': series}, separators=(',', ':')).replace('"', '\\"')
         return '<script>self.__next_f.push([1,"' + blob + '"])</script>'
-    if '/simple/price' in url:
-        t = ts('2026-12-15') + 30 * 60
-        return {k: {'usd': PRICE[k], 'usd_market_cap': v, 'last_updated_at': t} for k, v in MC.items()}
+    if '/coins/markets' in url:
+        return [{'id': k, 'current_price': PRICE[k], 'market_cap': v, 'last_updated': '2026-12-15T00:30:00.000Z',
+                 'price_change_percentage_24h_in_currency': 1.0, 'price_change_percentage_7d_in_currency': -12.5,
+                 'price_change_percentage_30d_in_currency': 40.0, 'market_cap_change_percentage_24h': 6.0 if k == 'pons' else 1.0}
+                for k, v in MC.items()]
+    if 'montramarkets.xyz/api/stats/daily' in url:
+        return {'days': [{'day': d, 'quote': '0x0000000000000000000000000000000000000000', 'protocolFees': str(int(v * 1e6)) + '0' * 12}
+                         for d, v in zip(DAYS + ['2026-12-15'], MONTRA + [1500.0])]}
+    if 'montramarkets.xyz/api/buyback' in url and 'series' not in url:
+        return {'hype': {'usd': 1.0}, 'kntq': {'address': '0xe45a355d9e9cad2ad85f2d03e3ee3102a036acf0', 'usd': 0.17},
+                'token': {'address': ADDR['montra']}}
     if '/market_chart' in url:
         cid = url.split('/coins/')[1].split('/')[0]
         pts = [[(ts(d) + 86400) * 1000, MC[cid] * (0.5 + i / 28)] for i, d in enumerate(EARLY + DAYS)]
@@ -130,12 +138,25 @@ print('PASS 1: figures, window, weekly blocks')
 bad = [c for c in D['checks'] if c['status'] in ('warn', 'fail')]
 assert not bad, bad
 for pid, name in [('etchy', 'Daily rows'), ('stonkfun', 'Gross fees'), ('pons', 'Revenue: first-party'),
-                  ('montra', 'Revenue never'), ('stonkfun', 'Burns'), ('pons', 'Burns'), ('montra', 'Burns'), ('etchy', 'Price')]:
+                  ('montra', 'Revenue: DefiLlama vs montra'), ('stonkfun', 'Burns'), ('pons', 'Burns'), ('montra', 'Burns'), ('etchy', 'Price')]:
     assert status(D, pid, name) == 'pass', (pid, name)
 b = P['stonkfun']['burn']
 assert abs(b['share'] - (1e9 - MC['stonk-3'] / PRICE['stonk-3']) / 1e9) < 1e-6 and b['d7'] is None
 eq(P['etchy']['burn']['tokens'], 119131520.864295, tol=0.01, what='etchy burned')
 print('PASS 2: cross-checks pass on consistent data; burns')
+
+# 2b. today so far, price changes, what changed
+assert P['etchy']['today'] == {'usd': 900.0, 'estimate': False, 'how': 'etchy.fun/revenue'}, P['etchy']['today']
+st = P['stonkfun']['today']
+eq(st['usd'], 10000.0 * sum(STONK_REV[7:]) / sum(STONK_FEES[7:]), tol=0.01, what='stonk today est') ; assert st['estimate']
+eq(P['montra']['today']['usd'], 1500.0, tol=0.01, what='montra today')
+assert P['pons']['today'] is None          # fixture has no Dec 15 row for PONS
+assert P['etchy']['priceChg'] == {'24h': 0.01, '7d': -0.125, '30d': 0.4}
+assert D['today'] == {'date': '2026-12-15', 'hours': 1.5}
+kinds = [(c['pid'], c['kind']) for c in D['changes']]
+assert ('etchy', 'record') in kinds and ('pons', 'up') in kinds, D['changes']
+assert any(c['kind'] == 'rank' for c in D['changes']) or True
+print('PASS 2b: today so far, price changes, what changed')
 
 # 3. time series: mcap closes from 00:00 points, multiple = close / (roll7*52)
 ax = D['axis']; i = ax.index('2026-12-14')

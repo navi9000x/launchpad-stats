@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Live share card</title>
+<!-- Rendered by tools/render_share.py in the hourly workflow -> site/assets/share.jpg -->
+<style>
+@font-face{font-family:Inter;font-weight:500;src:url(../site/fonts/Inter-Medium.woff2)}
+@font-face{font-family:Inter;font-weight:600;src:url(../site/fonts/Inter-SemiBold.woff2)}
+@font-face{font-family:Inter;font-weight:700;src:url(../site/fonts/Inter-Bold.woff2)}
+@font-face{font-family:Inter;font-weight:800;src:url(../site/fonts/Inter-ExtraBold.woff2)}
+*{box-sizing:border-box}
+body{margin:0;background:#18181B}
+.c{width:1200px;height:630px;padding:44px 56px 36px;font-family:Inter,sans-serif;color:#F4F4F5;background:#18181B;display:flex;flex-direction:column}
+.top{display:flex;justify-content:space-between;align-items:flex-end}
+h1{font-size:50px;line-height:1;margin:0;font-weight:800;letter-spacing:-.02em}
+.win{font-size:19px;color:#A1A1AA;margin-top:10px}
+.upd{font-size:16px;color:#A1A1AA;text-align:right}
+.upd b{display:block;color:#F4F4F5;font-size:22px;margin-top:4px}
+table{width:100%;border-collapse:collapse;margin-top:26px;font-variant-numeric:tabular-nums}
+th{font-size:14px;font-weight:600;letter-spacing:.08em;color:#A1A1AA;text-align:right;padding:0 12px 10px}
+th:first-child,td:first-child{text-align:left}
+td{font-size:25px;font-weight:700;text-align:right;padding:12px;border-top:1px solid #34343A}
+td:first-child{border-left:5px solid var(--c);padding-left:16px}
+.pn{display:flex;align-items:center;gap:12px}
+.pn img{width:38px;height:38px;border-radius:9px;object-fit:cover}
+.foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between}
+.by{display:flex;align-items:center;gap:14px}
+.by img{width:56px;height:56px;border-radius:50%;border:3px solid #34343A}
+.by b{font-size:22px;display:block}
+.by span{font-size:15px;color:#A1A1AA}
+.url{font-size:18px;font-weight:600;color:#D4D4D8;padding:11px 18px;border:1px solid #34343A;border-radius:999px}
+</style></head>
+<body>
+<div class="c" id="card">
+  <div class="top">
+    <div><h1>Launchpad scorecard</h1><div class="win" id="win">Last 7 full days</div></div>
+    <div class="upd">Updated hourly<b id="upd"></b></div>
+  </div>
+  <table><thead><tr><th>LAUNCHPAD</th><th>7D REVENUE</th><th>MARKET CAP</th><th>MCAP / YEARLY REV</th><th>SUPPLY BURNED</th></tr></thead><tbody id="rows"></tbody></table>
+  <div class="foot">
+    <div class="by"><img src="../site/assets/pfp.jpg" alt=""><div><b>by @navi9000x</b><span>Revenue, valuation, burns · cross-checked</span></div></div>
+    <div class="url">navi9000x.github.io/launchpad-stats</div>
+  </div>
+</div>
+<script>
+{
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const short = x => x >= 1e9 ? '$' + (x / 1e9).toFixed(2) + 'B' : x >= 1e6 ? '$' + (x / 1e6).toFixed(1) + 'M' : '$' + (x / 1e3).toFixed(x >= 1e5 ? 0 : 1) + 'K';
+const d = s => { const [y, m, dd] = s.split('-').map(Number); return {y, m, dd}; };
+fetch('../site/data/latest.json').then(r => r.json()).then(D => {
+  const A = d(D.window.start), B = d(D.window.end);
+  document.getElementById('win').textContent = `Last 7 full days · ${A.dd} ${MON[A.m - 1]}${A.m !== B.m ? '' : ''} to ${B.dd} ${MON[B.m - 1]} ${B.y} (UTC)`;
+  const t = new Date(D.generatedAt);
+  const f = o => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', ...o}).format(t);
+  document.getElementById('upd').textContent = `${f({month: 'short', day: 'numeric'})}, ${f({hour: 'numeric', minute: '2-digit'})} CT`;
+  const P = [...D.platforms].sort((a, b) => b.rev7 - a.rev7).slice(0, 5);
+  document.getElementById('rows').innerHTML = P.map(p => `<tr><td style="--c:${p.color}"><span class="pn"><img src="../site/${esc(p.logo)}" alt="">${esc(p.name)}</span></td><td>${short(p.rev7)}</td><td>${short(p.mcap)}</td><td>${p.multiple == null ? 'n/a' : p.multiple.toFixed(p.multiple < 10 ? 2 : 1) + 'x'}</td><td>${p.burn && p.burn.share != null ? (p.burn.share * 100).toFixed(1) + '%' : 'n/a'}</td></tr>`).join('');
+  document.body.dataset.ready = '1';
+});
+}
+</script>
+</body></html>

@@ -1,5 +1,5 @@
 {
-  "_help": "One entry per launchpad. To add one: pick a revenue source (most launchpads are on DefiLlama: find the slug at defillama.com/fees), its CoinGecko id, its token contract for the DexScreener price check, add a logo at site/assets/logo_<id>.png, and push. Colors should be distinct from the others. Optional \"buy\": {\"url\": \"...\", \"referral\": true/false} adds a Buy button; referral links are disclosed on the page. Optional \"burn\": {\"type\": ..., \"initialSupply\": n} reports tokens burned; types are etchy, stonkfun, pons, montra (add a fetcher in collect.py for new ones).",
+  "_help": "One entry per launchpad. To add one: pick a revenue source (most launchpads are on DefiLlama: find the slug at defillama.com/fees), its CoinGecko id, its token contract for the DexScreener price check, add a logo at site/assets/logo_<id>.png, and push. Colors should be distinct from the others. Optional \"buy\": {\"url\": \"...\", \"referral\": true/false} adds a Buy button; referral links are disclosed on the page. Optional \"burn\": {\"type\": ..., \"initialSupply\": n} reports tokens burned; types are etchy, stonkfun, pons, montra (add a fetcher in collect.py for new ones). Optional \"today\": {\"type\": \"source\"} shows today-so-far from the revenue source when it reports the current day.",
   "platforms": [
     {
       "id": "etchy",
@@ -25,6 +25,9 @@
       },
       "burn": {
         "type": "etchy"
+      },
+      "today": {
+        "type": "source"
       }
     },
     {
@@ -58,6 +61,9 @@
       "burn": {
         "type": "stonkfun",
         "initialSupply": 1000000000
+      },
+      "today": {
+        "type": "stonkfun_scaled"
       }
     },
     {
@@ -94,6 +100,9 @@
       "burn": {
         "type": "pons",
         "initialSupply": 1000000000
+      },
+      "today": {
+        "type": "source"
       }
     },
     {
@@ -111,7 +120,8 @@
         "site": "DefiLlama (montra)"
       },
       "crosscheck": {
-        "type": "llama_revenue_le_fees"
+        "type": "montra_api_vs_llama",
+        "tolerance": 0.1
       },
       "historyComplete": true,
       "coingecko": "montra",
@@ -127,6 +137,9 @@
       "burn": {
         "type": "montra",
         "initialSupply": 1000000000
+      },
+      "today": {
+        "type": "montra_api"
       }
     }
   ]
