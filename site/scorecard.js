@@ -39,7 +39,7 @@ const COLOR = {pass: 'var(--ok)', warn: 'var(--warn)', fail: 'var(--bad)', info:
 const img = (p, s) => `<img src="${esc(p.logo)}" alt="" width="${s}" height="${s}">`;
 
 let D = null, chart = null;
-const ui = {m: 'rev', r: 30, log: false};
+const ui = {m: 'rev', r: 30, log: false, t: 'line'};
 
 function header() {
   const W = D.window;
@@ -103,12 +103,13 @@ function drawChart() {
   const labels = ax.slice(from).map(dS);
   const M = METRIC[ui.m];
   $('trend-cap').textContent = M.cap + (ui.log ? ' (log scale)' : '');
+  const bars = ui.t === 'bar';
   const datasets = D.platforms.map(p => ({
     label: p.name, data: p.series[ui.m].slice(from).map(v => v == null ? null : (ui.log && v <= 0 ? null : v)),
     borderColor: p.color, backgroundColor: p.color, borderWidth: 2, pointRadius: n > 45 ? 0 : 2.5, pointHoverRadius: 4, tension: 0.2, spanGaps: false,
   }));
-  // Daily revenue only: a dotted segment from the last full day to today's revenue so far.
-  // Pads with no intraday figure yet (or zero) get no dotted line at all.
+  // Daily revenue only: today's revenue so far. Line view: a dotted segment from the last
+  // full day. Bar view: a faded bar. Pads with no intraday figure yet (or zero) get nothing.
   const t = D.today;
   const soFar = ui.m === 'rev' && t && t.date > ax[ax.length - 1] ? D.platforms.filter(p => p.today && p.today.usd > 0) : [];
   if (soFar.length) {
@@ -116,6 +117,11 @@ function drawChart() {
     datasets.forEach(d => d.data.push(null));
     const last = labels.length - 1;
     soFar.forEach(p => {
+      if (bars) {
+        const d = datasets[D.platforms.indexOf(p)];
+        d.data[last] = p.today.usd; d.est = !!p.today.estimate;
+        return;
+      }
       const data = Array(labels.length).fill(null);
       const prev = p.series.rev[ax.length - 1];
       if (prev != null && !(ui.log && prev <= 0)) data[last - 1] = prev;
@@ -123,6 +129,17 @@ function drawChart() {
       datasets.push({label: p.name, soFar: true, est: !!p.today.estimate, data,
         borderColor: p.color, backgroundColor: '#18181B', borderWidth: 2, borderDash: [5, 5], tension: 0,
         pointRadius: c => c.dataIndex === last ? 3.5 : 0, pointHoverRadius: 5, pointBorderWidth: 2, spanGaps: false});
+    });
+  }
+  if (bars) {
+    const li = labels.length - 1, partial = soFar.length > 0;
+    datasets.forEach((d, i) => {
+      const col = D.platforms[i].color;
+      Object.assign(d, {
+        backgroundColor: c => partial && c.dataIndex === li ? col + '55' : col,
+        borderColor: col, borderWidth: c => partial && c.dataIndex === li ? 1.5 : 0,
+        borderRadius: 2, borderSkipped: 'bottom', categoryPercentage: 0.8, barPercentage: 0.92,
+      });
     });
   }
   const last = labels.length - 1;
@@ -139,7 +156,7 @@ function drawChart() {
         itemSort: (a, b) => (b.raw ?? -1) - (a.raw ?? -1),
         callbacks: {
           title: items => items.length && items[0].dataIndex === last && soFar.length ? `${dS(t.date)}, so far (${t.hours} of 24h UTC)` : items[0]?.label,
-          label: c => ` ${c.dataset.label}${c.dataset.est ? ' (est.)' : ''}: ${c.raw == null ? 'n/a' : M.fmt(c.raw)}`}},
+          label: c => ` ${c.dataset.label}${c.dataset.est && c.dataIndex === last ? ' (est.)' : ''}: ${c.raw == null ? 'n/a' : M.fmt(c.raw)}`}},
     },
     scales: {
       x: {ticks: {color: '#A1A1AA', maxRotation: 0, autoSkipPadding: 18, font: {family: 'Inter', size: 12}}, grid: {display: false}},
@@ -148,7 +165,7 @@ function drawChart() {
     },
   };
   if (chart) chart.destroy();
-  chart = new Chart($('chart'), {type: 'line', data: {labels, datasets}, options: opts});
+  chart = new Chart($('chart'), {type: bars ? 'bar' : 'line', data: {labels, datasets}, options: opts});
 }
 
 function changes() {
@@ -320,6 +337,7 @@ document.addEventListener('click', e => {
   if (b.id === 'daily-more') { dailyRows = dailyRows > 14 ? 14 : 30; dailyTable(); return; }
   if (b.dataset.m) { ui.m = b.dataset.m; document.querySelectorAll('[data-m]').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); }
   if (b.dataset.r) { ui.r = +b.dataset.r; document.querySelectorAll('[data-r]').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); }
+  if (b.dataset.t) { ui.t = b.dataset.t; document.querySelectorAll('[data-t]').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); }
   if (b.id === 'log') { ui.log = !ui.log; b.setAttribute('aria-pressed', ui.log); drawChart(); }
 });
 
