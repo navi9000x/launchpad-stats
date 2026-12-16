@@ -49,12 +49,26 @@ const CARD = 'background:rgba(21,17,14,.96);border:1px solid #3A2E25;border-radi
 const img = (p, s, r) => `<img src="${esc(p.logo)}" alt="" style="width:${s}px;height:${s}px;border-radius:${r}px;object-fit:cover;flex:none">`;
 
 let FOCUS = 'etchy';
+let HIDE = new Set();            // pads the viewer has switched off (the highlighted pad is always shown)
 const NAME = p => esc(p.name.toUpperCase());
-function pick(D) {               // the four pads on the graphics: the focus pad plus the first others in config order
+function pick(D) {               // pads on the graphics: the focus pad plus the others that are switched on, in config order
   const all = D.platforms;
   const f = all.find(p => p.id === FOCUS) || all[0];
-  return [f, ...all.filter(p => p.id !== f.id)].slice(0, 4);
+  return [f, ...all.filter(p => p.id !== f.id && !HIDE.has(p.id))].slice(0, 6);
 }
+const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+// Today so far: only when today directly follows the 7-day window, and only for pads with a figure above zero.
+function partial(D) {
+  const t = D.today, end = D.window.end;
+  if (!t || !t.date) return null;
+  const nx = new Date(end + 'T00:00:00Z'); nx.setUTCDate(nx.getUTCDate() + 1);
+  if (nx.toISOString().slice(0, 10) !== t.date) return null;
+  const P = pick(D);
+  if (!P.some(p => p.today && p.today.usd > 0)) return null;
+  return {date: t.date, hours: t.hours, val: p => (p.today && p.today.usd > 0 ? p.today.usd : null), est: p => !!(p.today && p.today.estimate)};
+}
+const SRCS = {etchy: 'Etchy: etchy.fun', stonkfun: 'StonkFun: revenue after creator and reward payouts (DefiLlama)', pons: 'PONS: ponsfamily.com', montra: 'Montra: DefiLlama, matches montramarkets.xyz'};
+const srcText = P => P.map(p => SRCS[p.id] || `${p.name}: ${p.revenue && p.revenue.label || 'see scorecard'}`).join('. ') + '.';
 function common(D) {
   const W = D.window;
   const f0 = pick(D)[0];
@@ -101,7 +115,7 @@ ${bar('7-day revenue', 'revShare')}${bar('Market cap', 'mcapShare')}</div>`;
 <div style="text-align:right;font-size:18px;color:#D6CCC2">${pct(p.mcapShare)}</div>
 <div style="text-align:right;${num};color:${lead ? '#FFB257' : '#FFF'}">${mult2(p)}</div></div>`;
   }).join('');
-  const table = `<div style="${CARD}padding:8px 14px 10px;flex:1 1 auto;display:flex;flex-direction:column">${th}<div style="flex:1 1 auto;display:flex;flex-direction:column;justify-content:space-evenly">${trs}</div></div>`;
+  const table = `<div style="${CARD}padding:8px 14px 10px;flex:1 1 auto;display:flex;flex-direction:column">${th}<div style="flex:1 1 auto;display:flex;flex-direction:column;justify-content:${P.length >= 4 ? 'space-evenly' : 'flex-start'};gap:10px;padding-top:${P.length >= 4 ? 0 : 10}px">${trs}</div></div>`;
   const tile = (lab, big, sub, color = '#FFF', size = 44) => `<div style="${CARD}flex:1 1 0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 22px">
 <div style="display:flex;flex-direction:column;gap:5px;min-width:0"><div style="font-size:13.5px;font-weight:600;letter-spacing:.13em;color:#B8ADA3">${lab}</div><div style="font-size:15px;color:#D6CCC2">${sub}</div></div>
 <div style="font-size:${big.length > 5 ? Math.round(size * 0.82) : size}px;font-weight:700;color:${color};white-space:nowrap">${big}</div></div>`;
@@ -116,7 +130,7 @@ ${bar('7-day revenue', 'revShare')}${bar('Market cap', 'mcapShare')}</div>`;
     tile('MCAP TO ANNUALIZED REV', mult2(e), 'Last 7 days x 52', ACC, 48) +
     tile(`${dShort(W.end).toUpperCase()} REVENUE`, money(e.latest), recSub, '#FFF', 40) +
     tile(`VS ${NAME(vs)}`, rr.toFixed(1) + 'x', vsSub, '#FFF', 46);
-  const ft = `Revenue = each platform's own share of trading fees, ${win} (UTC), before buybacks and burns, counted when claimed. Sources: etchy.fun; StonkFun revenue after creator and reward payouts via DefiLlama; ponsfamily.com; Montra via DefiLlama, matches montramarkets.xyz. Market caps: CoinGecko circulating, ${mcapTime}. Annualized = 7 days x 52.`;
+  const ft = `Revenue = each platform's own share of trading fees, ${win} (UTC), before buybacks and burns, counted when claimed. Sources: ${srcText(P)} Market caps: CoinGecko circulating, ${mcapTime}. Annualized = 7 days x 52.`;
   return `<div style="${bg(1600, 900)}padding:32px 46px 22px;gap:18px">
 <div style="display:flex;justify-content:space-between;align-items:center;height:74px">
 <div style="display:flex;align-items:center;gap:20px">${img(e, 70, 16)}
@@ -137,34 +151,43 @@ function gDaily(D) {
   const f = money;
   const hdr = P.map((p, i) => (i ? '<div style="width:2px;height:44px;background:#3A2E25"></div>' : '') +
     `<div style="display:flex;align-items:center;gap:14px">${img(p, 52, 12)}<div style="font-size:34px;font-weight:800;letter-spacing:.02em;color:${p.color}">${esc(p.name.toUpperCase())}</div></div>`).join('');
+  const PT = partial(D), NG = PT ? 9 : 8, nP = P.length;
   const Wd = 1150, H = 236, Lp = 58, T = 12, B = 30;
-  const pw = Wd - Lp - 10, ph = H - T - B, gw = pw / 8, bw = gw * 0.17;
-  const top = Math.max(...P.flatMap(p => p.window));
+  const pw = Wd - Lp - 10, ph = H - T - B, gw = pw / NG, gap = nP > 4 ? 3 : 4, bw = Math.min(gw * 0.2, (gw * 0.78 - (nP - 1) * gap) / nP);
+  const top = Math.max(...P.flatMap(p => p.window), ...(PT ? P.map(p => PT.val(p) || 0) : []));
   const ax = niceMax(top);
   const Y = v => T + ph * (1 - v / ax.max);
   const svg = [`<svg viewBox="0 0 ${Wd} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Daily revenue by platform">`];
   for (let g = 0; g <= ax.max + 1e-6; g += ax.step)
     svg.push(`<line x1="${Lp}" x2="${Wd - 10}" y1="${Y(g).toFixed(1)}" y2="${Y(g).toFixed(1)}" stroke="#33291F"/><text x="${Lp - 10}" y="${(Y(g) + 5).toFixed(1)}" text-anchor="end" font-size="15" fill="#B8ADA3" font-family="Inter">${axisLab(g)}</text>`);
-  for (let d = 0; d < 8; d++) {
-    const x0 = Lp + d * gw + (gw - 4 * bw - 3 * 4) / 2;
+  for (let d = 0; d < NG; d++) {
+    const today = d === 8;
+    const x0 = Lp + d * gw + (gw - nP * bw - (nP - 1) * gap) / 2;
     P.forEach((p, i) => {
-      const v = p.window[d], x = x0 + i * (bw + 4);
-      svg.push(`<rect x="${x.toFixed(1)}" y="${Y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y(0) - Y(v)).toFixed(1)}" rx="4" fill="${p.color}"/>`);
+      const v = today ? PT.val(p) : p.window[d], x = x0 + i * (bw + gap);
+      if (v == null) return;
+      svg.push(today
+        ? `<rect x="${(x + 0.75).toFixed(1)}" y="${Y(v).toFixed(1)}" width="${(bw - 1.5).toFixed(1)}" height="${Math.max(Y(0) - Y(v), 1).toFixed(1)}" rx="4" fill="${p.color}" fill-opacity=".32" stroke="${p.color}" stroke-width="1.5" stroke-dasharray="4 3"/>`
+        : `<rect x="${x.toFixed(1)}" y="${Y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y(0) - Y(v)).toFixed(1)}" rx="4" fill="${p.color}"/>`);
     });
-    svg.push(`<text x="${(Lp + d * gw + gw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="16" fill="#E4E4E7" font-family="Inter">${dShort(days[d])}</text>`);
+    svg.push(`<text x="${(Lp + d * gw + gw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="16" fill="${today ? '#B8ADA3' : '#E4E4E7'}" font-family="Inter">${today ? dShort(PT.date) + ' so far' : dShort(days[d])}</text>`);
   }
+  if (PT) svg.push(`<line x1="${(Lp + 8 * gw).toFixed(1)}" x2="${(Lp + 8 * gw).toFixed(1)}" y1="${T}" y2="${Y(0).toFixed(1)}" stroke="#4A4D57" stroke-dasharray="4 4"/>`);
   svg.push(`<line x1="${(Lp + gw).toFixed(1)}" x2="${(Lp + gw).toFixed(1)}" y1="${T}" y2="${Y(0).toFixed(1)}" stroke="#4A4D57" stroke-dasharray="4 4"/><text x="${(Lp + gw - 8).toFixed(1)}" y="${T + 12}" text-anchor="end" font-size="13" fill="#B8ADA3" font-family="Inter">Last 7 days &#8594;</text></svg>`);
   const legend = P.map(p => `<div style="display:flex;align-items:center;gap:8px"><div style="width:16px;height:16px;border-radius:4px;background:${p.color}"></div><span style="color:#E4E4E7">${esc(p.name)}</span><span style="font-weight:700">${f(p.rev7)}</span></div>`).join('');
   const chart = `<div style="${CARD}border-radius:18px;padding:16px 20px 10px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;gap:28px;font-size:17px">${legend}</div>${svg.join('')}</div>`;
-  const cols = 'grid-template-columns:1.1fr repeat(4,minmax(0,1fr))';
+  const cols = `grid-template-columns:1.1fr repeat(${nP},minmax(0,1fr))`;
   const th = `<div style="display:grid;${cols};padding:8px 18px;font-size:14px;font-weight:700;letter-spacing:.08em;color:#B8ADA3;border-bottom:1px solid #3A2E25"><div>DAY</div>` +
     P.map(p => `<div style="display:flex;align-items:center;justify-content:flex-end;gap:8px">${img(p, 20, 5)}<span style="color:${p.color}">${esc(p.name.toUpperCase())}</span></div>`).join('') + '</div>';
   let rows = '';
+  const rp = PT ? 7 : 9;   // tighter rows when the extra "so far" row is shown
   for (let d = 0; d < 8; d++) {
     const b = d % 2 ? 'background:rgba(255,255,255,.03);' : '';
-    rows += `<div style="display:grid;${cols};padding:9px 18px;font-size:17px;${b}"><div style="color:#E4E4E7">${dShort(days[d])}</div>` + P.map(p => `<div style="text-align:right">${f(p.window[d])}</div>`).join('') + '</div>';
+    rows += `<div style="display:grid;${cols};padding:${rp}px 18px;font-size:17px;${b}"><div style="color:#E4E4E7">${dShort(days[d])}</div>` + P.map(p => `<div style="text-align:right">${f(p.window[d])}</div>`).join('') + '</div>';
   }
-  rows += `<div style="display:grid;${cols};padding:9px 18px;margin-top:4px;font-size:19px;font-weight:800;border-top:1px solid #3A3D46;border-bottom:1px solid #3A3D46"><div>Last 7 days <span style="font-weight:500;color:#B8ADA3;font-size:15px">(${rangeDM(W.start, W.end).replace(/(\d+) to (\d+) (\w+)/, '$3 $1 to $2')})</span></div>` + P.map(p => `<div style="text-align:right">${f(p.rev7)}</div>`).join('') + '</div>';
+  if (PT) rows += `<div style="display:grid;${cols};padding:${rp}px 18px;font-size:17px;color:#B8ADA3;font-style:italic"><div>${dShort(PT.date)} so far <span style="font-size:13px">(${PT.hours} of 24h)</span></div>` +
+    P.map(p => `<div style="text-align:right">${PT.val(p) == null ? 'n/a' : f(PT.val(p)) + (PT.est(p) ? '*' : '')}</div>`).join('') + '</div>';
+  rows += `<div style="display:grid;${cols};padding:${rp}px 18px;margin-top:4px;font-size:19px;font-weight:800;border-top:1px solid #3A3D46;border-bottom:1px solid #3A3D46"><div>Last 7 days <span style="font-weight:500;color:#B8ADA3;font-size:15px">(${rangeDM(W.start, W.end).replace(/(\d+) to (\d+) (\w+)/, '$3 $1 to $2')})</span></div>` + P.map(p => `<div style="text-align:right">${f(p.rev7)}</div>`).join('') + '</div>';
   rows += `<div style="display:grid;${cols};padding:8px 18px;font-size:17px"><div style="color:#B8ADA3">Market cap</div>` + P.map(p => `<div style="text-align:right;font-weight:600">${fM(p.mcap)}</div>`).join('') + '</div>';
   const table = `<div style="${CARD}border-radius:18px;padding:6px 0 8px;flex:1 1 auto">${th}${rows}</div>`;
   let cards = P.map(p => `<div style="${CARD}border-radius:18px;position:relative;flex:1 1 0;border-color:${p.color}88;box-shadow:0 0 18px ${p.color}22;display:flex;align-items:center;gap:16px;padding:0 20px">${img(p, 58, 14)}<div style="display:flex;flex-direction:column;gap:3px"><div style="font-size:16px;font-weight:800;letter-spacing:.06em;color:${p.color}">${esc(p.name.toUpperCase())}</div><div style="font-size:12.5px;font-weight:600;letter-spacing:.1em;color:#B8ADA3;margin-top:-2px">FEE REVENUE, LAST 7 DAYS</div><div style="font-size:33px;font-weight:800;line-height:1.05">${f(p.rev7)}</div><div style="font-size:14px;color:#B8ADA3">Market cap <span style="color:#E4E4E7;font-weight:600">${fM(p.mcap)}</span></div><div style="font-size:14px;color:#B8ADA3">${dShort(W.end)}: <span style="color:#E4E4E7;font-weight:600">${f(p.latest)}</span>${p.id === FOCUS && p.latestIsRecord ? ', record day' : ''}</div></div><div style="margin-left:auto;flex:none;width:116px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:12px 6px;border-radius:14px;background:${p.color}1A;border:1px solid ${p.color}66"><div style="font-size:38px;font-weight:800;line-height:1;color:#FFFFFF">${mult(p)}</div><div style="font-size:11px;font-weight:600;letter-spacing:.06em;color:#C4C4CC;text-align:center;line-height:1.3">MCAP TO<br>ANNUALIZED<br>REVENUE</div></div></div>`).join('');
@@ -178,11 +201,12 @@ function gDaily(D) {
     a = b; return s;
   }).join('');
   const leg = P.map(p => `<div style="display:flex;align-items:center;gap:6px;font-size:13px"><div style="width:10px;height:10px;border-radius:3px;flex:none;background:${p.color}"></div><span style="color:#D4D4D8">${esc(p.name)}</span><span style="font-weight:700;margin-left:auto">${pct(p.revShare)}</span></div>`).join('');
-  cards += `<div style="${CARD}border-radius:18px;flex:1.15 1 0;display:flex;align-items:center;gap:18px;padding:0 20px"><svg viewBox="0 0 124 124" role="img" aria-label="Share of total fee revenue" style="width:124px;height:124px;flex:none">${paths}</svg><div style="display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0"><div style="font-size:12.5px;font-weight:600;letter-spacing:.1em;color:#B8ADA3">TOTAL FEE REVENUE, ALL 4</div><div style="font-size:14px;color:#B8ADA3">${range(W.start, W.end)}</div><div style="font-size:30px;font-weight:800;line-height:1.05">${f(R)}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:2px;margin-top:4px">${leg}</div></div></div>`;
+  cards += `<div style="${CARD}border-radius:18px;flex:1.15 1 0;display:flex;align-items:center;gap:18px;padding:0 20px"><svg viewBox="0 0 124 124" role="img" aria-label="Share of total fee revenue" style="width:124px;height:124px;flex:none">${paths}</svg><div style="display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0"><div style="font-size:12.5px;font-weight:600;letter-spacing:.1em;color:#B8ADA3">TOTAL FEE REVENUE, ${nP === 2 ? 'BOTH' : 'ALL ' + nP}</div><div style="font-size:14px;color:#B8ADA3">${range(W.start, W.end)}</div><div style="font-size:30px;font-weight:800;line-height:1.05">${f(R)}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:2px;margin-top:4px">${leg}</div></div></div>`;
   const yr = parts(W.end).y;
-  const ft = `Fee revenue = the platform's own share of trading fees, before buybacks and burns, counted when fees are claimed; annualized = last 7 days x 52. Etchy: Etchy's fee share (etchy.fun). StonkFun: revenue after creator and reward payouts (DefiLlama). PONS: protocol revenue (ponsfamily.com). Montra: protocol revenue (DefiLlama, matches montramarkets.xyz). Etchy, PONS and Montra include their own token's platform pool. Market caps: CoinGecko circulating, ${mcapTime}.`;
+  const pt = PT ? ` ${dShort(PT.date)} so far covers ${PT.hours} of 24 hours (UTC)${P.some(p => PT.val(p) != null && PT.est(p)) ? '; * = estimate' : ''}${P.some(p => PT.val(p) == null) ? '; n/a = not reported intraday' : ''}, not counted in totals.` : '';
+  const ft = `Fee revenue = the platform's own share of trading fees, before buybacks and burns, counted when fees are claimed; annualized = last 7 days x 52. Sources: ${srcText(P)} Market caps: CoinGecko circulating, ${mcapTime}.${pt}`;
   return `<div style="${bg(1672, 941, 'rgba(247,147,26,.12)').replace('.24),transparent', '.22),transparent')}padding:18px 32px 16px;gap:14px">
-<div style="display:flex;flex-direction:column;align-items:center;gap:6px"><div style="font-size:15px;font-weight:700;letter-spacing:.22em;color:#D4D4D8">LAUNCHPAD FEE REVENUE, LAST 7 DAYS</div><div style="display:flex;align-items:center;gap:28px">${hdr}</div><div style="font-size:17px;color:#B8ADA3">Daily fee revenue, ${rangeDM(W.context, W.end)} ${yr} (UTC). Totals cover the last 7 days, ${rangeDM(W.start, W.end)}.</div></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:6px"><div style="font-size:15px;font-weight:700;letter-spacing:.22em;color:#D4D4D8">LAUNCHPAD FEE REVENUE, LAST 7 DAYS</div><div style="display:flex;align-items:center;gap:${nP > 4 ? 18 : 28}px">${hdr}</div><div style="font-size:17px;color:#B8ADA3">Daily fee revenue, ${rangeDM(W.context, W.end)} ${yr} (UTC). Totals cover the last 7 days, ${rangeDM(W.start, W.end)}.${PT ? ` ${dShort(PT.date)} is partial.` : ''}</div></div>
 <div style="display:grid;grid-template-columns:minmax(0,1fr) 470px;gap:18px;flex:1 1 auto;min-height:0">
 <div style="display:flex;flex-direction:column;gap:14px;min-width:0">${chart}${table}</div>
 <div style="display:flex;flex-direction:column;gap:12px">${cards}</div></div>
@@ -201,7 +225,7 @@ function gPer1m(D) {
 <div style="height:34px;border-radius:10px;background:rgba(255,255,255,.05);overflow:hidden"><div style="width:${Math.max(r.per1m / mx * 100, 1.2).toFixed(2)}%;height:100%;border-radius:10px;background:linear-gradient(90deg,${r.color}99,${r.color});box-shadow:0 0 22px ${r.color}66"></div></div>
 <div style="font-size:16px;color:#B8ADA3">${money(r.rev7)} revenue &nbsp;/&nbsp; ${fM(r.mcap)} market cap</div></div>
 <div style="text-align:right;font-size:46px;font-weight:700;color:${r.color}">${fK(r.per1m)}</div></div>`).join('');
-  const ft = `Fee revenue = each platform's own share of trading fees, ${win} (UTC), before buybacks and burns, counted when claimed. Sources: etchy.fun; StonkFun revenue after creator and reward payouts via DefiLlama; ponsfamily.com; Montra via DefiLlama, matches montramarkets.xyz. Market caps: CoinGecko circulating, ${mcapTime}.`;
+  const ft = `Fee revenue = each platform's own share of trading fees, ${win} (UTC), before buybacks and burns, counted when claimed. Sources: ${srcText(P)} Market caps: CoinGecko circulating, ${mcapTime}.`;
   return `<div style="${bg(1600, 900, 'rgba(120,90,200,.10)').replace('.24),transparent', '.16),transparent')}padding:48px 64px 30px">
 <div><div style="font-size:16px;font-weight:600;letter-spacing:.18em;color:#B8ADA3">LAUNCHPAD FEE REVENUE · ${esc(win.toUpperCase())}</div>
 <div style="font-size:58px;font-weight:700;margin-top:12px;letter-spacing:-.01em">Weekly revenue per $1M of market cap</div>
@@ -214,7 +238,8 @@ function gPer1m(D) {
 function gEtchy(D) {
   const {P, W, e, R, win, mcapTime} = common(D);
   const days = W.days.slice(1), vals = e.window.slice(1);
-  const ax = niceMax(Math.max(...vals));
+  const PT = partial(D), tv = PT ? PT.val(e) : null;
+  const ax = niceMax(Math.max(...vals, tv || 0));
   const bestI = vals.indexOf(Math.max(...vals));
   const bestIsATH = days[bestI] === e.best.d;
   const bars = days.map((d, i) => {
@@ -223,7 +248,10 @@ function gEtchy(D) {
 <div style="font-size:15px;font-weight:700;color:${hi ? '#FFB257' : '#FFFFFF'}">${fK(vals[i])}</div>
 <div style="width:58%;height:${h}px;border-radius:8px 8px 2px 2px;background:linear-gradient(180deg,#FFB257,${ACC});box-shadow:0 0 18px rgba(247,147,26,.5)"></div>
 <div style="font-size:15px;color:#D6CCC2">${dShort(d)}</div></div>`;
-  }).join('');
+  }).join('') + (tv == null ? '' : `<div style="flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px">
+<div style="font-size:15px;font-weight:700;color:#B8ADA3">${fK(tv)}${PT.est(e) ? '*' : ''}</div>
+<div style="width:58%;height:${Math.max(Math.round(tv / ax.max * 210), 2)}px;box-sizing:border-box;border-radius:8px 8px 2px 2px;background:rgba(247,147,26,.28);border:1.5px dashed ${ACC}"></div>
+<div style="font-size:15px;color:#B8ADA3;white-space:nowrap">${dShort(PT.date)} so far</div></div>`);
   const note = bestIsATH ? `${dShort(days[bestI])} is its highest day on record` : `Best day this week: ${dShort(days[bestI])}`;
   const chart = `<div style="${CARD}border-color:rgba(247,147,26,.45);box-shadow:0 0 32px rgba(247,147,26,.16);padding:20px 26px 16px;display:flex;flex-direction:column;gap:10px;height:338px">
 <div style="display:flex;justify-content:space-between;align-items:center"><div style="display:flex;align-items:center;gap:10px"><div style="width:16px;height:16px;border-radius:4px;background:${ACC}"></div><div style="font-size:18px;font-weight:600">${esc(e.name)} daily fee revenue</div></div><div style="font-size:15px;color:#B8ADA3">${note}</div></div>
@@ -253,9 +281,9 @@ ${img(e, 80, 18)}<div style="display:flex;flex-direction:column;gap:4px"><div st
 <div style="font-size:54px;line-height:1;font-weight:700;text-shadow:0 0 20px rgba(247,147,26,.45)">${money(e.rev7)}</div></div></div>` +
     card('MCAP TO ANNUALIZED REV', peers.length ? `Peers: ${peers[0].toFixed(1)}x to ${peers[peers.length - 1].toFixed(1)}x` : '', mult(e), ACC, 56) +
     card('WEEK OVER WEEK', e.prev7 == null ? 'Prior week not available' : `${fK(e.prev7)} to ${fK(e.rev7)}`, e.wow == null ? 'n/a' : signPct(e.wow), e.wow != null && e.wow < 0 ? '#FF7A7A' : ACC, 50) +
-    card(`SHARE OF FEES, ALL ${P.length}`, `Record day ${dShort(e.best.d)}: ${money(e.best.usd)}`, pct(e.revShare), '#FFFFFF', 50);
+    card(`SHARE OF FEES, ${P.length === 2 ? 'BOTH PADS' : 'ALL ' + P.length}`, `Record day ${dShort(e.best.d)}: ${money(e.best.usd)}`, pct(e.revShare), '#FFFFFF', 50);
   const title = e.latestIsRecord ? 'Record revenue day' : 'Daily fee revenue';
-  const ft = `Fee revenue = each platform's own share of trading fees, before buybacks and burns, counted when fees are claimed. UTC days; WoW = ${range(W.start, W.end)} vs ${range(W.prevStart, W.prevEnd)}. ${SRC} Annualized = 7 days x 52. Market caps: CoinGecko circulating, ${mcapTime}.`;
+  const ft = `Fee revenue = each platform's own share of trading fees, before buybacks and burns, counted when fees are claimed. UTC days; WoW = ${range(W.start, W.end)} vs ${range(W.prevStart, W.prevEnd)}.${tv == null ? '' : ` ${dShort(PT.date)} so far covers ${PT.hours} of 24 hours${PT.est(e) ? ' (* estimate)' : ''}.`} Sources: ${srcText(P)} Annualized = 7 days x 52. Market caps: CoinGecko circulating, ${mcapTime}.`;
   return `<div style="${bg(1600, 900)}padding:34px 46px 24px;gap:20px">
 <div style="display:flex;justify-content:space-between;align-items:center;height:76px">
 <div style="display:flex;align-items:center;gap:20px">${img(e, 72, 16)}
@@ -271,7 +299,7 @@ ${foot(ft)}</div>`;
 
 const GRAPHICS = [
   {id: 'valuation', title: 'Revenue vs valuation', file: () => `${focusName()} revenue vs valuation`, w: 1600, h: 900, fn: gValuation},
-  {id: 'daily', title: 'Daily fee revenue, all four', file: () => 'Launchpad fee revenue', w: 1672, h: 941, fn: gDaily},
+  {id: 'daily', title: 'Daily fee revenue, all pads', file: () => 'Launchpad fee revenue', w: 1672, h: 941, fn: gDaily},
   {id: 'per1m', title: 'Revenue per $1M of market cap', file: () => 'Revenue per 1M market cap', w: 1600, h: 900, fn: gPer1m},
   {id: 'focus', title: 'Daily revenue, highlighted pad', file: () => `${focusName()} daily revenue`, w: 1600, h: 900, fn: gEtchy},
 ];
@@ -300,7 +328,8 @@ function keyText(D) {
   return [`Launchpad fee revenue, ${win} (UTC)`, `Combined: ${money(R)}`, '',
     ...P.map(p => `${p.name}: ${money(p.rev7)} revenue, ${fM(p.mcap)} mcap, ${mult2(p)} mcap/annualized rev, ${pct(p.revShare)} of revenue, ${pct(p.mcapShare)} of mcap${p.wow == null ? '' : ', ' + signPct(p.wow) + ' WoW'}`),
     '', `${e.name} vs ${vs.name}: ${(e.rev7 / vs.rev7).toFixed(2)}x the revenue at ${vs.mcap >= e.mcap ? '1/' + (vs.mcap / e.mcap).toFixed(1) : (e.mcap / vs.mcap).toFixed(1) + 'x'} the market cap`,
-    `${e.name} ${dShort(D.window.end)}: ${money(e.latest)}${e.latestIsRecord ? ' (highest day on record)' : ` (record: ${money(e.best.usd)} on ${dShort(e.best.d)})`}`].join('\n');
+    `${e.name} ${dShort(D.window.end)}: ${money(e.latest)}${e.latestIsRecord ? ' (highest day on record)' : ` (record: ${money(e.best.usd)} on ${dShort(e.best.d)})`}`,
+    ...(() => { const PT = partial(D); return PT ? ['', `${dShort(PT.date)} so far (${PT.hours} of 24h UTC):`, ...P.map(p => `${p.name}: ${PT.val(p) == null ? 'not reported intraday' : money(PT.val(p)) + (PT.est(p) ? ' (estimate)' : '')}`)] : []; })()].join('\n');
 }
 
 // ---------- page ----------
@@ -327,6 +356,20 @@ function picker(D) {
     if (ok) { b.href = f.buy.url; b.rel = 'noopener' + (f.buy.referral ? ' sponsored' : ''); b.textContent = `Buy $${f.ticker} on ${f.buy.label || 'pump.fun'} ↗` + (f.buy.referral ? ' (referral link)' : ''); }
   }
   el.innerHTML = D.platforms.map(p => `<button type="button" class="pk" data-pad="${esc(p.id)}" aria-pressed="${p.id === FOCUS}" style="--c:${p.color}"><img src="${esc(p.logo)}" alt="" width="22" height="22">${esc(p.name)}</button>`).join('');
+  const inc = document.getElementById('include');
+  const shown = D.platforms.filter(p => p.id === FOCUS || !HIDE.has(p.id)).length;
+  inc.innerHTML = D.platforms.map(p => {
+    const on = p.id === FOCUS || !HIDE.has(p.id), lock = p.id === FOCUS || (on && shown <= 2);
+    return `<button type="button" class="inc" data-inc="${esc(p.id)}" aria-pressed="${on}" ${lock ? 'disabled' : ''} title="${p.id === FOCUS ? 'The highlighted pad is always shown' : lock ? 'At least two pads are shown' : on ? 'Remove from the graphics' : 'Add to the graphics'}" style="--c:${p.color}"><span class="box">${on ? '✓' : ''}</span>${esc(p.name)}</button>`;
+  }).join('');
+}
+function syncUrl() {
+  try {
+    const u = new URL(location.href); u.searchParams.set('pad', FOCUS);
+    const h = [...HIDE].filter(id => id !== FOCUS);
+    h.length ? u.searchParams.set('hide', h.join(',')) : u.searchParams.delete('hide');
+    history.replaceState(null, '', u);
+  } catch (e) {}
 }
 function render() {
   const D = DATA;
@@ -378,16 +421,22 @@ async function load() {
 document.addEventListener('click', ev => {
   const pk = ev.target.closest('.pk');
   if (pk && DATA) {
-    FOCUS = pk.dataset.pad;
-    try { const u = new URL(location.href); u.searchParams.set('pad', FOCUS); history.replaceState(null, '', u); } catch (e) {}
-    render();
+    FOCUS = pk.dataset.pad; HIDE.delete(FOCUS);
+    syncUrl(); render();
+    return;
+  }
+  const ic = ev.target.closest('.inc');
+  if (ic && DATA && !ic.disabled) {
+    const id = ic.dataset.inc;
+    HIDE.has(id) ? HIDE.delete(id) : HIDE.add(id);
+    syncUrl(); render();
     return;
   }
   const b = ev.target.closest('.dl'); if (b) download(b);
   if (ev.target.id === 'copy') navigator.clipboard.writeText(document.getElementById('key').textContent).then(() => { ev.target.textContent = 'Copied'; setTimeout(() => ev.target.textContent = 'Copy', 1500); });
 });
 new ResizeObserver(fit).observe(document.documentElement);
-try { FOCUS = new URL(location.href).searchParams.get('pad') || FOCUS; } catch (e) {}
+try { const q = new URL(location.href).searchParams; FOCUS = q.get('pad') || FOCUS; HIDE = new Set((q.get('hide') || '').split(',').filter(Boolean)); HIDE.delete(FOCUS); } catch (e) {}
 load();
 setInterval(load, 10 * 60 * 1000);
 }

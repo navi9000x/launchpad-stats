@@ -51,6 +51,12 @@ button:focus-visible{outline:3px solid #FFB257;outline-offset:2px}
 #picker{display:flex;flex-wrap:wrap;gap:8px}
 .pk{display:inline-flex;align-items:center;gap:8px;background:#15110E;color:#EDE6DE;border:1px solid #3A2E25;font-weight:600}
 .pk img{border-radius:6px;object-fit:cover}
+#include{display:flex;flex-wrap:wrap;gap:8px}
+.inc{display:inline-flex;align-items:center;gap:8px;background:transparent;color:#8E847B;border:1px solid #3A2E25;font-weight:600}
+.inc .box{width:18px;height:18px;border-radius:5px;border:1.5px solid #5A4C40;display:inline-flex;align-items:center;justify-content:center;font-size:12px;line-height:1;color:#0E0B09}
+.inc[aria-pressed=true]{color:#EDE6DE}
+.inc[aria-pressed=true] .box{background:var(--c);border-color:var(--c)}
+.inc:disabled{cursor:default;opacity:.75}
 .pk[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#fff}
 .back{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;margin-bottom:14px;border:1px solid #3A2E25;border-radius:999px;color:#EDE6DE;text-decoration:none;font-weight:600;font-size:14.5px}
 .back:hover,.back:focus-visible{background:#1F1813;outline:none}
@@ -68,7 +74,8 @@ footer a{color:#B8ADA3}
 <div id="status"><span>Window: <b id="s-win">loading…</b></span><span>Updated: <b id="s-upd">…</b></span><span>Market caps: <b id="s-mc">…</b></span></div>
 <div id="warn" hidden></div>
 <div class="pickrow"><span>Highlight</span><div id="picker" role="group" aria-label="Launchpad to highlight"></div><a id="buy" hidden target="_blank" style="margin-left:auto;color:#F7931A;font-weight:600;font-size:14px;text-decoration:none;padding:10px 0"></a></div>
-<nav><a href="#valuation">Revenue vs valuation</a><a href="#daily">Daily, all four</a><a href="#per1m">Per $1M market cap</a><a href="#focus">Daily, highlighted pad</a><a href="#figures">Key figures</a></nav>
+<div class="pickrow"><span>Include</span><div id="include" role="group" aria-label="Launchpads to show on the graphics"></div></div>
+<nav><a href="#valuation">Revenue vs valuation</a><a href="#daily">Daily, all pads</a><a href="#per1m">Per $1M market cap</a><a href="#focus">Daily, highlighted pad</a><a href="#figures">Key figures</a></nav>
 <div id="graphics"></div>
 <section class="keybox" id="figures"><div class="ghead"><h2>Key figures</h2><button type="button" id="copy">Copy</button></div><pre id="key"></pre></section>
 <a class="back" href="./" style="margin-top:36px">&#8592; Back to the launchpad scorecard</a>
