@@ -62,11 +62,20 @@ button:focus-visible{outline:3px solid #FFB257;outline-offset:2px}
 .back:hover,.back:focus-visible{background:#1F1813;outline:none}
 footer{margin-top:40px;font-size:13px;color:#8E847B}
 footer a{color:#B8ADA3}
+html{scroll-padding-top:72px}
+.topbar{position:sticky;top:0;z-index:50;background:rgba(12,12,14,.86);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid #26262B}
+.topbar-in{max-width:1240px;margin:0 auto;padding:0 18px;height:58px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{font:800 16px Inter,sans-serif;letter-spacing:-.01em;color:#FAFAFA;text-decoration:none;white-space:nowrap}
+.tnav{display:flex;gap:4px}
+.tnav a{font:700 13px Inter,sans-serif;letter-spacing:.08em;color:#A1A1AA;text-decoration:none;padding:0 14px;min-height:40px;display:inline-flex;align-items:center;border-radius:999px}
+.tnav a:hover,.tnav a:focus-visible{color:#FAFAFA;background:#1F1F23;outline:none}
+.tnav a[aria-current=page]{color:#0A0A0B;background:#FAFAFA}
+@media(max-width:420px){.brand{font-size:14.5px}.tnav a{padding:0 11px;font-size:12px}}
 </style>
 </head>
 <body>
+<div class="topbar" role="navigation" aria-label="Site"><div class="topbar-in"><a class="brand" href="./">Launchpad Stats</a><div class="tnav"><a href="./">SCORECARD</a><a href="graphics.html" aria-current="page">GRAPHICS</a></div></div></div>
 <div class="wrap">
-<a class="back" href="./">&#8592; Back to the launchpad scorecard</a>
 <header>
 <h1>Post graphics</h1>
 <p>Ready-to-post images for Etchy, StonkFun, PONS and Montra from the same hourly data. Each downloads as a 2x PNG. <a href="./" style="color:#F7931A">Back to the scorecard</a></p>
