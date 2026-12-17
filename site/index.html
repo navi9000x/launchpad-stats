@@ -152,7 +152,7 @@ tr.cur td{font-weight:700}
 <style>
 .tc-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
 .tc-tabs button{display:inline-flex;align-items:center;gap:7px;font:600 13.5px Inter,sans-serif;color:var(--mut);background:transparent;border:1px solid var(--line);border-radius:999px;padding:0 13px;min-height:36px;cursor:pointer}
-#topcoins th:nth-child(2),#topcoins td:nth-child(2){text-align:left;width:50%}
+#topcoins th:nth-child(2),#topcoins td:nth-child(2){text-align:left;width:44%}
 .tc-tabs img{width:18px;height:18px;border-radius:5px;object-fit:cover}
 .tc-tabs button[aria-pressed=true]{background:var(--c);border-color:var(--c);color:#fff}
 #topcoins td:first-child{color:var(--dim);width:28px}
@@ -163,6 +163,8 @@ tr.cur td{font-weight:700}
 #topcoins .cf{width:30px;height:30px;border-radius:8px;flex:none;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;background:var(--c);color:#fff}
 #topcoins .ext{color:var(--dim);font-size:12px}
 #topcoins .nm{color:var(--mut);margin-left:6px}
+#topcoins .sm{display:none}
+@media(max-width:600px){#topcoins .nm,#topcoins .sharebar,#topcoins .ext,#topcoins .lg{display:none}#topcoins .sm{display:inline}#topcoins th,#topcoins td{padding-left:5px;padding-right:5px;font-size:13.5px;letter-spacing:0}#topcoins th:nth-child(2),#topcoins td:nth-child(2){width:auto}#topcoins .ci,#topcoins .cf{width:26px;height:26px}#topcoins a.coin{gap:7px}}
 .sharebar{display:inline-block;vertical-align:middle;width:70px;height:7px;border-radius:4px;background:#2E2E33;margin-left:8px;overflow:hidden}
 .sharebar i{display:block;height:100%;background:var(--c)}
 </style>
@@ -213,7 +215,7 @@ footer a{color:var(--mut)}
 <div class="meth" id="meth" style="margin-top:12px"></div>
 </section>
 
-<footer><span style="display:inline-flex;align-items:center;gap:8px"><img src="assets/pfp.jpg" alt="" width="22" height="22" style="border-radius:50%">Made by <a href="https://x.com/navi9000x" target="_blank" rel="noopener">@navi9000x</a></span><a href="https://pump.fun/u/navi9000x" target="_blank" rel="noopener">My pump.fun trades</a><a href="graphics.html">Post graphics</a><span id="ref-note"></span><a href="data/latest.json">Raw data (JSON)</a><a href="https://github.com/navi9000x/launchpad-stats">Source code</a></footer>
+<footer><span style="display:inline-flex;align-items:center;gap:8px"><img src="assets/pfp.jpg" alt="" width="22" height="22" style="border-radius:50%">Made by <a href="https://x.com/navi9000x" target="_blank" rel="noopener">@navi9000x</a></span><a href="graphics.html">Post graphics</a><span id="ref-note"></span><a href="data/latest.json">Raw data (JSON)</a><a href="https://github.com/navi9000x/launchpad-stats">Source code</a></footer>
 </div>
 <script src="vendor/html-to-image.js"></script>
 <script src="vendor/chart.umd.min.js"></script>

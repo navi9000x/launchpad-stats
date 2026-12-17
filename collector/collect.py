@@ -289,6 +289,28 @@ def make_val(d):
 # with v24 = rolling 24h USD volume as the pad reports it, and pad24 = the pad's own
 # rolling 24h total in the same terms, or None when it doesn't publish one.
 
+def num(x):
+    try:
+        v = float(x)
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def mcap_of(o):
+    """Market cap in USD from a launchpad's coin record, whichever key it uses (never FDV)."""
+    for k in ('marketCapUsd', 'marketCapUSD', 'marketCap', 'mcapUsd', 'mcap', 'market_cap_usd', 'market_cap'):
+        v = num(o.get(k))
+        if v:
+            return v
+    for k in ('market', 'stats', 'metrics'):
+        if isinstance(o.get(k), dict):
+            v = mcap_of(o[k])
+            if v:
+                return v
+    return None
+
+
 def coins_etchy(p):
     lst = get('https://api.etchy.fun/api/coins?sort=volume&limit=20')['coins']
     lst += get('https://api.etchy.fun/api/coins?sort=mcap&limit=8')['coins']
@@ -305,7 +327,7 @@ def coins_etchy(p):
         v7 = sum(float(h['volume']) for h in hours if h['time'] >= now - 7 * 86400)
         img = c.get('imageUrl') or ''
         out.append({'id': c['mint'], 'symbol': c.get('ticker') or '', 'name': c.get('name') or '', 'v24': v24, 'v7': v7,
-                    'platform': bool(c.get('platform')), 'address': c['mint'],
+                    'platform': bool(c.get('platform')), 'address': c['mint'], 'mcap': mcap_of(c),
                     'image': ('https://api.etchy.fun' + img) if img.startswith('/') else img})
     return out
 
@@ -319,8 +341,13 @@ def coins_stonkfun(p):
     agg = {}
     for x in pools:
         a = agg.setdefault(x['mint'], {'id': x['mint'], 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': 0.0, 'platform': False,
-                                       'address': x['mint'], 'image': x.get('imageUrl') or ''})
-        a['v24'] += float(x.get('volume24hUsd') or 0)
+                                       'address': x['mint'], 'image': x.get('imageUrl') or '', 'mcap': None, '_best': -1.0})
+        v = float(x.get('volume24hUsd') or 0)
+        a['v24'] += v
+        if v > a['_best'] and mcap_of(x):     # market cap from the coin's busiest pool
+            a['_best'], a['mcap'] = v, mcap_of(x)
+    for a in agg.values():
+        a.pop('_best', None)
     return list(agg.values())
 
 
@@ -333,19 +360,37 @@ def coins_pons(p):
             return 'https://dbk-vercel.vercel.app/api/ipfs/content/' + a[len('ipfs://'):] + '?variant=compact'
         return a
     return [{'id': x['address'].lower(), 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': float(x.get('rankedVolumeUsd') or 0),
-             'platform': x['address'].lower() == p['contract']['address'].lower(), 'address': x['address'].lower(), 'image': art(x.get('artwork'))}
+             'platform': x['address'].lower() == p['contract']['address'].lower(), 'address': x['address'].lower(), 'image': art(x.get('artwork')),
+             'mcap': mcap_of(x)}
             for x in items]
 
 
 def coins_montra(p):
     toks = get('https://api.montramarkets.xyz/api/tokens?sort=volume&limit=12')['tokens']
     return [{'id': x['address'].lower(), 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': float(x.get('volume24hUsd') or 0),
-             'platform': x['address'].lower() == p['contract']['address'].lower(), 'address': x['address'].lower(), 'image': x.get('imageUrl') or ''}
+             'platform': x['address'].lower() == p['contract']['address'].lower(), 'address': x['address'].lower(), 'image': x.get('imageUrl') or '',
+             'mcap': mcap_of(x)}
             for x in toks]
 
 
 def pad24_montra():
     return float(get('https://api.montramarkets.xyz/api/stats')['volume24hUsd'])
+
+
+def fill_mcaps(coins, chain):
+    """One DexScreener call per list: fill market cap for coins the launchpad didn't give one for."""
+    miss = [c for c in coins if not c.get('mcap') and c.get('address')][:30]
+    if not miss or chain not in DEX_CHAIN:
+        return
+    try:
+        pairs = get(f"https://api.dexscreener.com/tokens/v1/{DEX_CHAIN[chain]}/" + ','.join(c['address'] for c in miss))
+    except Exception:  # noqa: BLE001
+        return
+    for c in miss:
+        ps = [x for x in pairs or [] if x.get('baseToken', {}).get('address', '').lower() == c['address'].lower() and num(x.get('marketCap'))]
+        if ps:   # the deepest pool's figure
+            c['mcap'] = num(max(ps, key=lambda x: (x.get('liquidity') or {}).get('usd', 0))['marketCap'])
+            c['mcapSrc'] = 'dexscreener'
 
 
 COINS = {'etchy': coins_etchy, 'stonkfun': coins_stonkfun, 'pons': coins_pons, 'montra': coins_montra}
@@ -501,6 +546,7 @@ def update_top_coins(platforms, now, prev_top, checks):
         try:
             if due:
                 coins = sorted(COINS[t](p), key=lambda c: -c['v24'])[:12]
+                fill_mcaps(coins, (p.get('contract') or {}).get('chain'))
                 h['list'], h['last'] = coins, now.isoformat()
                 for c in coins:
                     h['coins'].setdefault(c['id'], {})[stamp] = c['v24']
@@ -536,6 +582,7 @@ def update_top_coins(platforms, now, prev_top, checks):
                          'url': 'https://pump.fun/coin/' + addr if re.fullmatch(r'[A-Za-z0-9]{32,44}|0x[0-9a-fA-F]{40}', addr) else None,
                          'short': c['id'][:4] + '…' + c['id'][-4:],
                          'v7': None if v7 is None else round(v7, 2),
+                         'mcap': None if not c.get('mcap') else round(c['mcap']), 'mcapSrc': c.get('mcapSrc'),
                          'share24': c['v24'] / pad24 if pad24 else None,
                          'share7': v7 / pad7 if (v7 is not None and pad7) else None})
         out[pid] = {'asOf': h.get('last'), 'source': COIN_SRC[t], 'pad24': pad24, 'pad7': pad7, 'coins': rows}

@@ -60,7 +60,7 @@ def fake_get(url, kind='json', tries=3, headers=None):
     if 'stonkfun.xyz/api/v2/revenue/summary' in url:
         return {'totals': {'stonkBurnedTokens': 1e9 - MC['stonk-3'] / PRICE['stonk-3']}}
     if 'api.etchy.fun/api/coins?sort=' in url:
-        return {'coins': [{'mint': 'M1', 'ticker': 'BROK', 'name': 'Brok', 'platform': False},
+        return {'coins': [{'mint': 'M1', 'ticker': 'BROK', 'name': 'Brok', 'platform': False, 'market': {'marketCapBtc': 3.5, 'marketCapUsd': 159106.26}},
                           {'mint': 'GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH', 'ticker': 'ETCHY', 'name': 'Etchy', 'platform': True}]}
     if 'api.etchy.fun/api/coins/' in url and '/candles' in url:
         n = Frozen.NOW.timestamp()
@@ -69,11 +69,11 @@ def fake_get(url, kind='json', tries=3, headers=None):
     if 'api.etchy.fun/api/v1/stats' in url:
         return {'trading': {'volume24hUsd': 100000.0}}
     if 'stonkfun.xyz/api/v2/platform-pools' in url:
-        return {'pools': [{'mint': 'S1', 'symbol': 'ODALL', 'name': 'Odall', 'volume24hUsd': 900.0},
-                          {'mint': 'S1', 'symbol': 'ODALL', 'name': 'Odall', 'volume24hUsd': 100.0},
+        return {'pools': [{'mint': 'S1', 'symbol': 'ODALL', 'name': 'Odall', 'volume24hUsd': 900.0, 'marketCapUsd': 556961.8},
+                          {'mint': 'S1', 'symbol': 'ODALL', 'name': 'Odall', 'volume24hUsd': 100.0, 'marketCapUsd': 400000.0},
                           {'mint': 'S2', 'symbol': 'SKY', 'name': 'Sky', 'volume24hUsd': 500.0}]}
     if 'ponsfamily.com/api/launches' in url:
-        return {'items': [{'address': '0xAAA', 'symbol': 'NOVA', 'name': 'Nova', 'volumeUsd': 40429231.5, 'rankedVolumeUsd': 390.0},
+        return {'items': [{'address': '0xAAA', 'symbol': 'NOVA', 'name': 'Nova', 'volumeUsd': 40429231.5, 'rankedVolumeUsd': 390.0, 'marketCapUsd': 1200000.0},
                           {'address': ADDR['pons'], 'symbol': 'PONS', 'name': 'Pons', 'volumeUsd': 230450497.0, 'rankedVolumeUsd': 258.0}]}
     if 'montramarkets.xyz/api/tokens' in url:
         return {'tokens': [{'address': ADDR['montra'], 'symbol': 'MONTRA', 'name': 'Montra', 'volume24hUsd': 270.0},
@@ -104,6 +104,10 @@ def fake_get(url, kind='json', tries=3, headers=None):
         pts = [[(ts(d) + 86400) * 1000, MC[cid] * (0.5 + i / 28)] for i, d in enumerate(EARLY + DAYS)]
         pts.append([(ts('2026-12-15') + 3600) * 1000, MC[cid]])   # intraday point must be ignored
         return {'market_caps': pts}
+    if 'dexscreener.com/tokens/v1/' in url:
+        assert '/elysium/' in url and '0xbbb' in url, url
+        return [{'baseToken': {'address': '0xBBB'}, 'marketCap': 777000, 'liquidity': {'usd': 5000}},
+                {'baseToken': {'address': '0xBBB'}, 'marketCap': 700000, 'liquidity': {'usd': 100}}]
     if 'dexscreener' in url:
         return {'pairs': [{'baseToken': {'address': ADDR[k].lower() if k != 'pons' else ADDR[k]}, 'priceUsd': str(PRICE[k] * 1.01),
                            'liquidity': {'usd': 250000}} for k in ADDR]}
@@ -263,6 +267,10 @@ assert e['symbol'] == 'BROK' and e['v24'] == 24000.0 and e['v7'] == 168000.0 and
 assert T['etchy']['coins'][1]['platform'] is True and T['pons']['coins'][1]['platform'] is True
 assert [c['v24'] for c in T['pons']['coins']] == [390.0, 258.0]      # 24h field, not all-time
 assert abs(T['montra']['coins'][0]['share24'] - 0.27) < 1e-9 and T['montra']['pad7'] is None
+# market caps: launchpad's own figure first (busiest pool for StonkFun), DexScreener only for gaps, never invented
+assert e['mcap'] == 159106 and T['stonkfun']['coins'][0]['mcap'] == 556962 and T['pons']['coins'][0]['mcap'] == 1200000
+assert T['montra']['coins'][1]['mcap'] == 777000 and T['montra']['coins'][1]['mcapSrc'] == 'dexscreener'
+assert T['montra']['coins'][0]['mcap'] is None and T['etchy']['coins'][1]['mcap'] is None
 start = Frozen.NOW
 plats = json.load(open(collect.CONFIG))['platforms']
 for day in range(1, 7):

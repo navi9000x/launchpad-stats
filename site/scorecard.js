@@ -206,14 +206,16 @@ function topCoins() {
   const key = tc.per, sk = key === 'v24' ? 'share24' : 'share7';
   const rows = [...t.coins].filter(c => c[key] != null).sort((a, b) => b[key] - a[key]).slice(0, 4);
   const anyShare = t.coins.some(c => c[sk] != null);
-  let h = `<thead><tr><th>#</th><th>Coin</th><th>Volume, ${key === 'v24' ? '24h' : '7 days'}</th>${anyShare ? '<th>Share of pad volume</th>' : ''}</tr></thead><tbody>`;
-  h += rows.map((c, i) => `<tr style="--c:${p.color}"><td>${i + 1}</td><td>${coinCell(c, rows)}</td><td>${short(c[key])}</td>${anyShare ? `<td>${c[sk] == null ? 'n/a' : (c[sk] * 100).toFixed(1) + '%'}${c[sk] != null ? `<span class="sharebar"><i style="width:${Math.min(c[sk] * 100, 100).toFixed(1)}%"></i></span>` : ''}</td>` : ''}</tr>`).join('');
-  if (!rows.length) h += `<tr><td></td><td colspan="3" class="pend">7-day figures are still building: the site records each coin's 24h volume every hour and needs a full week of records.</td></tr>`;
+  const anyCap = rows.some(c => c.mcap);
+  let h = `<thead><tr><th>#</th><th>Coin</th>${anyCap ? '<th><span class="lg">Market cap</span><span class="sm">Mcap</span></th>' : ''}<th><span class="lg">Volume, ${key === 'v24' ? '24h' : '7 days'}</span><span class="sm">Vol ${key === 'v24' ? '24h' : '7d'}</span></th>${anyShare ? '<th><span class="lg">Share of pad volume</span><span class="sm">Share</span></th>' : ''}</tr></thead><tbody>`;
+  h += rows.map((c, i) => `<tr style="--c:${p.color}"><td>${i + 1}</td><td>${coinCell(c, rows)}</td>${anyCap ? `<td>${c.mcap ? short(c.mcap) : 'n/a'}</td>` : ''}<td>${short(c[key])}</td>${anyShare ? `<td>${c[sk] == null ? 'n/a' : (c[sk] * 100).toFixed(1) + '%'}${c[sk] != null ? `<span class="sharebar"><i style="width:${Math.min(c[sk] * 100, 100).toFixed(1)}%"></i></span>` : ''}</td>` : ''}</tr>`).join('');
+  if (!rows.length) h += `<tr><td></td><td colspan="4" class="pend">7-day figures are still building: the site records each coin's 24h volume every hour and needs a full week of records.</td></tr>`;
   $('topcoins').innerHTML = h + '</tbody>';
   const asOf = t.asOf ? ctTime(new Date(t.asOf).getTime() / 1000) : 'n/a';
   const tot = key === 'v24' ? t.pad24 : t.pad7;
   const noShare = {stonkfun: 'StonkFun doesn\u2019t publish a comparable total, so no share is shown.', pons: 'PONS\u2019s published total includes stock-token trading, so a share would mislead; none is shown.'};
-  $('tc-note').textContent = `Volume from ${t.source}, as of ${asOf}.` + (tot ? ` ${p.name} total: ${short(tot)}.` : '') + (noShare[tc.pad] ? ' ' + noShare[tc.pad] : '') + (key === 'v7' && tc.pad !== 'etchy' ? ' 7-day = seven 24h readings taken 24 hours apart.' : '');
+  const dexCap = rows.some(c => c.mcapSrc === 'dexscreener');
+  $('tc-note').textContent = `Volume${anyCap ? ' and market cap' : ''} from ${t.source}, as of ${asOf}.` + (dexCap ? ' Market caps the launchpad doesn\u2019t list come from DexScreener.' : '') + (tot ? ` ${p.name} total: ${short(tot)}.` : '') + (noShare[tc.pad] ? ' ' + noShare[tc.pad] : '') + (key === 'v7' && tc.pad !== 'etchy' ? ' 7-day = seven 24h readings taken 24 hours apart.' : '');
 }
 
 let dailyRows = 14;
