@@ -323,7 +323,7 @@ async function exportPanel(panel) {
   } finally { credit.remove(); btn.style.visibility = ''; }
 }
 
-function render() { changes(); growth(); dailyTable(); topCoins(); const r = D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + p.ticker); $('ref-note').textContent = r.length ? `${r.join(', ')} buy link is a referral link.` : ''; header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
+function render() { changes(); growth(); dailyTable(); topCoins(); header(); cards(); bars(); drawChart(); weeks(); checks(); meth(); }
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !D) return;
