@@ -217,12 +217,20 @@ tr.cur td{font-weight:700}
 .meth{columns:2 340px;column-gap:28px;font-size:14px;color:#D4D4D8}
 .meth p{margin:0 0 10px;break-inside:avoid}
 .meth b{color:var(--ink)}
+.howto summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:20px;min-height:44px;border-radius:16px}
+.howto summary::-webkit-details-marker{display:none}
+.howto summary::after{content:"";margin-left:auto;width:9px;height:9px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);transition:transform .15s}
+.howto[open] summary::after{transform:rotate(-135deg)}
+.howto summary:hover,.howto summary:focus-visible{background:rgba(255,255,255,.03);outline:none}
+.howto .hint{color:var(--mut);font-size:14px}
 footer{margin-top:28px;font-size:13px;color:var(--dim);display:flex;flex-wrap:wrap;gap:8px 18px}
 footer a{color:var(--mut)}
 </style>
-<section class="card">
-<h2>How the numbers work</h2>
-<div class="meth" id="meth" style="margin-top:12px"></div>
+<section class="card" style="padding:0">
+<details class="howto" id="how">
+<summary><h2>How the numbers work</h2><span class="hint">Sources, definitions and checks</span></summary>
+<div class="meth" id="meth" style="padding:0 20px 20px"></div>
+</details>
 </section>
 
 <footer><span style="display:inline-flex;align-items:center;gap:8px"><img src="assets/pfp.jpg" alt="" width="22" height="22" style="border-radius:50%">Made by <a href="https://x.com/navi9000x" target="_blank" rel="noopener">@navi9000x</a></span><a href="graphics.html">Post graphics</a><a href="data/latest.json">Raw data (JSON)</a><a href="https://github.com/navi9000x/launchpad-stats">Source code</a></footer>
