@@ -205,6 +205,13 @@ print('PASS 3: history series')
 D2 = run(tmp, {'ponsfamily': RuntimeError('down')}, keep=True)
 P2 = {p['id']: p for p in D2['platforms']}
 assert P2['pons']['stale'] and P2['pons']['rev7'] == P['pons']['rev7'] and status(D2, 'pons', 'Revenue source') == 'fail'
+# 4b. finished days after the window survive an outage (window held back by another lagging pad)
+lag = {'fees/montra?dataType=dailyRevenue': chart(MONTRA[:-1] + [0.0]), 'montramarkets.xyz/api/stats/daily': RuntimeError('down')}
+D2a = run(tmp, lag)
+assert D2a['window']['end'] == '2026-12-13'
+D2b = run(tmp, dict(lag, **{'etchy-token/revenue': RuntimeError('down')}), keep=True)
+c = {r['d']: r for r in D2b['recent']}['2026-12-14']['cells']['etchy']
+assert {p['id']: p for p in D2b['platforms']}['etchy']['stale'] and c['status'] == 'complete' and abs(c['usd'] - ETCHY[13]) < 0.01, c
 print('PASS 4: outage fallback')
 
 # 5. aggregator posts a trailing 0 for yesterday -> treated as not reported

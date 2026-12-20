@@ -741,7 +741,7 @@ def main():
             if not old:
                 print('FATAL: no data and no previous data for', pid, e, file=sys.stderr)
                 sys.exit(1)
-            daily[pid] = {r['d']: r['usd'] for r in old['daily']}
+            daily[pid] = {r['d']: r['usd'] for r in old['daily'] + old.get('dailyDone', [])}
             stale[pid], fetched[pid] = True, old.get('fetchedAt')
             checks.append({'pid': pid, 'check': 'Revenue source', 'status': 'fail',
                            'detail': f'Could not reach {p["revenue"]["site"]} this run; showing data from {old.get("fetchedAt", "an earlier run")}.'})
@@ -840,6 +840,10 @@ def main():
             'revenueLabel': p['revenue']['label'], 'revenueSite': p['revenue']['site'],
             'logo': f'assets/logo_{pid}.png',
             'daily': [{'d': k, 'usd': round(v, 2)} for k, v in hist_days],
+            # finished days after the window (another source is lagging): kept so an outage
+            # next run doesn't lose them. Estimates and today's partial day are left out.
+            'dailyDone': [{'d': k, 'usd': round(v, 2)} for k, v in sorted(d.items())
+                          if end < k < now.date().isoformat() and k not in est_days.get(pid, [])],
             'window': [round(val(x) or 0, 2) for x in [context] + win],
             'rev7': round(rev7, 2),
             'prev7': None if prev7 is None else round(prev7, 2),
