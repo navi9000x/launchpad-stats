@@ -208,6 +208,20 @@ def montra_api_daily(montra_price):
     return out
 
 
+def fill_montra(d, today, price):
+    """Finished days montramarkets.xyz has posted but DefiLlama hasn't yet: estimate
+    them as Montra's own fee figure x DefiLlama/Montra ratio over the 7 days before.
+    Returns ({day: usd}, ratio); DefiLlama's own figure replaces it once posted."""
+    last = last_reported(d)
+    api = montra_api_daily(price)
+    base = [dshift(last, -i) for i in range(7)]
+    a7, l7 = sum(api.get(x, 0) for x in base), sum(d.get(x, 0) for x in base)
+    if not a7 or not l7:
+        return {}, None
+    ratio = l7 / a7
+    return {day: v * ratio for day, v in api.items() if last < day < today}, ratio
+
+
 def today_so_far(p, day, daily_pid, prices, win):
     t = (p.get('today') or {}).get('type')
     if t == 'source':
@@ -745,6 +759,20 @@ def main():
         mcap_stale = True
         checks.append({'pid': None, 'check': 'Market caps', 'status': 'fail',
                        'detail': 'CoinGecko unreachable this run; market caps are from the previous run.'})
+
+    # --- Montra: fill finished days DefiLlama hasn't posted yet from montramarkets.xyz (needs prices)
+    for p in platforms:
+        pid = p['id']
+        if p['revenue'].get('fillFrom') == 'montra_api' and not stale.get(pid):
+            try:
+                filled, ratio = fill_montra(daily[pid], now.date().isoformat(), prices.get(pid, {}).get('price'))
+                if filled:
+                    daily[pid].update(filled)
+                    est_days[pid] = sorted(filled)
+                    checks.append({'pid': pid, 'check': 'Estimated days', 'status': 'info',
+                                   'detail': f'{", ".join(est_days[pid])} estimated from montramarkets.xyz fees x {ratio:.0%} (DefiLlama vs montramarkets.xyz, prior 7 days) until DefiLlama posts its figure.'})
+            except Exception as e:  # noqa: BLE001
+                checks.append({'pid': pid, 'check': 'Estimated days', 'status': 'warn', 'detail': f'Could not fill recent days from montramarkets.xyz ({e}).'})
     missing = [p['id'] for p in platforms if p['id'] not in prices]
     if missing:
         print('FATAL: no market cap for', missing, file=sys.stderr)

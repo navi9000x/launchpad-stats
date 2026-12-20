@@ -219,11 +219,17 @@ ratio = sum(STONK_REV[6:13]) / sum(STONK_FEES[6:13])
 assert c14['status'] == 'complete' and c14['estimate'] and abs(c14['usd'] - STONK_SITE[13] * ratio) < 0.01, c14
 assert any(c['check'] == 'Estimated days' and '2026-12-14' in c['detail'] for c in D3['checks'])
 assert not [c for c in D3['checks'] if c['status'] in ('warn', 'fail')], [c for c in D3['checks'] if c['status'] in ('warn', 'fail')]
+# 5c. DefiLlama hasn't posted Montra's Dec 14 but montramarkets.xyz has: estimate it at the prior-7-day ratio
+D3c = run(tmp, {'fees/montra?dataType=dailyRevenue': chart(MONTRA[:-1] + [0.0])})
+assert D3c['window']['end'] == '2026-12-14', D3c['window']
+c14m = {r['d']: r for r in D3c['recent']}['2026-12-14']['cells']['montra']
+assert c14m['status'] == 'complete' and c14m['estimate'] and abs(c14m['usd'] - MONTRA[13]) < 0.01, c14m   # fixture API == DefiLlama, ratio 1
+assert any(c['pid'] == 'montra' and c['check'] == 'Estimated days' and '2026-12-14' in c['detail'] for c in D3c['checks'])
 # 5b. a source with no way to fill still holds the window and says so
-D3b = run(tmp, {'fees/montra?dataType=dailyRevenue': chart(MONTRA[:-1] + [0.0])})
+D3b = run(tmp, {'fees/montra?dataType=dailyRevenue': chart(MONTRA[:-1] + [0.0]), 'montramarkets.xyz/api/stats/daily': RuntimeError('down')})
 assert D3b['window']['end'] == '2026-12-13' and any(c['check'] == 'Window' and 'Montra' in c['detail'] for c in D3b['checks'])
 assert {r['d']: r for r in D3b['recent']}['2026-12-14']['cells']['montra']['status'] == 'pending'
-print('PASS 5: StonkFun gap filled from its own site; other lagging sources still wait')
+print('PASS 5: StonkFun and Montra gaps filled from their own sites; unfillable lagging sources still wait')
 
 # 6. a real disagreement is flagged
 off = chart([v * 0.7 for v in PONS_LLAMA])

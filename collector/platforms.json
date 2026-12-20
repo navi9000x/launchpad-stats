@@ -127,7 +127,8 @@
           "montra"
         ],
         "label": "Protocol revenue",
-        "site": "DefiLlama (montra)"
+        "site": "DefiLlama (montra)",
+        "fillFrom": "montra_api"
       },
       "crosscheck": {
         "type": "montra_api_vs_llama",
