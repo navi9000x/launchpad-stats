@@ -108,7 +108,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .dlb{font:600 13px Inter,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:0 14px;min-height:36px;cursor:pointer;flex:none}
 .dlb:hover{background:#2E2E33}.dlb:disabled{opacity:.6;cursor:wait}
 .ctrl{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin:14px 0 6px}
-.seg{display:flex;gap:6px;align-items:center}
+.seg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.seg button{flex:none}
+@media(max-width:600px){.tabs button,.seg button{padding:0 11px;font-size:13px}}
 .chartbox{position:relative;height:clamp(280px,42vw,420px)}
 </style>
 <section class="card" id="trend">
@@ -125,6 +127,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 <button type="button" data-t="line" aria-pressed="true">Line</button>
 <button type="button" data-t="bar" aria-pressed="false">Bars</button>
 <span style="width:8px"></span>
+<button type="button" data-r="7" aria-pressed="false">7D</button>
+<button type="button" data-r="14" aria-pressed="false">14D</button>
 <button type="button" data-r="30" aria-pressed="true">30D</button>
 <button type="button" data-r="90" aria-pressed="false">90D</button>
 <button type="button" data-r="0" aria-pressed="false">All</button>
