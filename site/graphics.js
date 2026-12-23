@@ -396,13 +396,12 @@ async function download(btn) {
   const old = btn.textContent; btn.textContent = 'Rendering…'; btn.disabled = true;
   try {
     await document.fonts.ready;
-    const url = await htmlToImage.toPng(st, {pixelRatio: 2, width: g.w, height: g.h, style: {transform: 'none'}, cacheBust: true});
-    const a = document.createElement('a');
-    a.href = url; a.download = `${g.file()} ${DATA.window.start} to ${DATA.window.end}.png`;
-    document.body.appendChild(a); a.click(); a.remove();
+    const blob = await htmlToImage.toBlob(st, {pixelRatio: 2, width: g.w, height: g.h, style: {transform: 'none'}, cacheBust: true});
+    btn.textContent = old; btn.disabled = false;
+    await savePng(blob, `${g.file()} ${DATA.window.start} to ${DATA.window.end}`, btn);
   } catch (err) {
     console.error(err); alert('Could not render the image: ' + err.message);
-  } finally { btn.textContent = old; btn.disabled = false; }
+  } finally { btn.disabled = false; if (btn.textContent === 'Rendering…') btn.textContent = old; }
 }
 async function load() {
   try {
@@ -432,7 +431,7 @@ document.addEventListener('click', ev => {
     syncUrl(); render();
     return;
   }
-  const b = ev.target.closest('.dl'); if (b) download(b);
+  const b = ev.target.closest('.dl'); if (b) { if (!sharePending(b)) download(b); }
   if (ev.target.id === 'copy') navigator.clipboard.writeText(document.getElementById('key').textContent).then(() => { ev.target.textContent = 'Copied'; setTimeout(() => ev.target.textContent = 'Copy', 1500); });
 });
 new ResizeObserver(fit).observe(document.documentElement);

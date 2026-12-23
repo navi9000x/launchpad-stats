@@ -286,11 +286,8 @@ function meth() {
 
 // ---------- PNG export ----------
 const SITE = 'navi9000x.github.io/launchpad-stats';
-function save(url, name) {
-  const a = document.createElement('a');
-  a.href = url; a.download = name.replace(/[^A-Za-z0-9 ._-]/g, ' ').replace(/\s+/g, ' ').trim() + '.png';
-  document.body.appendChild(a); a.click(); a.remove();
-}
+let saveBtn = null;   // the button that started the current export
+const save = (url, name) => savePng(url, name, saveBtn);
 const stamp = () => `${D.window.start} to ${D.window.end}`;
 async function exportTrend(btn) {
   const src = chart.canvas, s = src.width / src.clientWidth;
@@ -328,7 +325,8 @@ function render() { changes(); growth(); dailyTable(); topCoins(); header(); car
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !D) return;
   if (b.id === 'dl-trend' || b.classList.contains('dl-panel')) {
-    const old = b.textContent; b.disabled = true; b.textContent = '…';
+    if (sharePending(b)) return;
+    const old = b.textContent; b._label = old; b.disabled = true; b.textContent = '…'; saveBtn = b;
     (b.id === 'dl-trend' ? exportTrend(b) : exportPanel(b.closest('.bp')))
       .catch(err => { console.error(err); b.textContent = 'Failed'; setTimeout(() => (b.textContent = old), 2000); })
       .finally(() => { b.disabled = false; if (b.textContent === '…') b.textContent = old; });
