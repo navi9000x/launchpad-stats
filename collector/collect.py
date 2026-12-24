@@ -757,19 +757,16 @@ def token_share(p, x, top, win):
         row = next((c for c in top.get('coins') or [] if c.get('platform')), None)
         if not row or row.get('share7') is None:
             return None
-        return ok(row['share7'], 'volume', False, f"{tick} was {row['share7']:.1%} of the pad's trading volume over the last 7 days ({top.get('source')}). Revenue is assumed to follow volume.")
+        return ok(row['share7'], 'volume', False, f"{tick} was {row['share7']:.1%} of the pad's trading volume over the last 7 days, counting its launchpad pool ({top.get('source')}). Trading of {tick} on other exchanges pays the pad nothing and is left out. Revenue is assumed to follow volume.")
     if t == 'pons':
-        # PONS's own leaderboard counts every pool the token trades in. (Its launches list counts one pool
-        # and understated $PONS about 15x, so it is not used.) The leaderboard is a 30-day figure, so the
-        # pad total is the same 30 finished days.
-        a = cached('pons_analytics', lambda: get('https://ponsfamily.com/api/analytics'))
-        me = p['contract']['address'].lower()
-        row = next((r for r in (a.get('leaders') or {}).get('last30d') or [] if (r.get('address') or '').lower() == me), None)
-        days = sorted(a.get('series') or [], key=lambda r: r['timestamp'])[-30:]
-        pad30 = sum(float(r.get('volumeUsd') or 0) for r in days)
-        if not row or len(days) < 30 or not pad30:
+        # $PONS in its own launchpad pool against the pad's volume. Trading of $PONS on other exchanges on the
+        # chain (Aerodrome, Ramses, ...) pays PONS nothing, so ponsfamily.com's all-venue leaderboard is not used.
+        row = next((c for c in top.get('coins') or [] if c.get('platform')), None)
+        vol = {day_of_ts(r['timestamp']): float(r.get('volumeUsd') or 0) for r in pons_raw()}
+        if not row or row.get('v7') is None or any(not vol.get(d) for d in win):
             return None
-        return ok(float(row['usd']) / pad30, 'volume', False, f"{tick} traded ${float(row['usd']):,.0f} of the pad's ${pad30:,.0f} volume over the last 30 days (ponsfamily.com leaderboard and daily volume). Revenue is assumed to follow volume.")
+        pad7 = sum(vol[d] for d in win)
+        return ok(row['v7'] / pad7, 'volume', False, f"{tick} traded ${row['v7']:,.0f} in its launchpad pool over the last 7 days against ${pad7:,.0f} of pad volume in the window (ponsfamily.com). Trading of {tick} on other exchanges pays the pad nothing and is left out. Revenue is assumed to follow volume.")
     if t == 'stonkfun':
         rows = {r['date']: r for r in stonk_daily_raw()}
         if any(d not in rows or rows[d].get('platformPairExcludedUsd') is None or not rows[d].get('feeIncomeUsd') for d in win):
@@ -787,6 +784,28 @@ def token_share(p, x, top, win):
         own = sum(days[d]['ownTokenUsd'] for d in win)
         return ok(own / x['rev7'], 'revenue', True, f"${own:,.0f} of the window's ${x['rev7']:,.0f} revenue was the fee on trades of {tick} itself ({p['revenue']['site']}, per coin).")
     return None
+
+
+def token_pool_check(p, top, checks):
+    """Independent check on a platform token's pad volume: DexScreener must list a pool of that token whose
+    24h volume matches the pad's own figure. Also records how much the token trades on every venue, for context."""
+    row = next((c for c in top.get('coins') or [] if c.get('platform')), None)
+    c = p.get('contract') or {}
+    if not row or not row.get('v24') or not c.get('address'):
+        return
+    try:
+        pairs = get(f"https://api.dexscreener.com/token-pairs/v1/{c['chain']}/{c['address']}") or []
+        own = [(float((x.get('volume') or {}).get('h24') or 0), x) for x in pairs if (x.get('baseToken') or {}).get('address', '').lower() == c['address'].lower()]
+        if not own:
+            raise RuntimeError('no pools listed')
+        v, best = min(own, key=lambda t: abs(t[0] - row['v24']))
+        gap = abs(v - row['v24']) / row['v24']
+        total = sum(t[0] for t in own)
+        checks.append({'pid': p['id'], 'check': 'Platform token pool volume', 'status': 'pass' if gap <= 0.25 else 'warn',
+                       'detail': f"Pad reports ${row['v24']:,.0f} of ${p['ticker']} trading in 24h; DexScreener shows ${v:,.0f} in the {best.get('dexId')} {(best.get('quoteToken') or {}).get('symbol')} pool ({gap:.0%} apart). "
+                                 f"Across every exchange ${p['ticker']} traded ${total:,.0f}; the rest is on venues that pay the pad nothing."})
+    except Exception as e:  # noqa: BLE001
+        checks.append({'pid': p['id'], 'check': 'Platform token pool volume', 'status': 'info', 'detail': f'DexScreener cross-check unavailable this run ({str(e)[:80]}).'})
 
 
 def source_twice(p):
@@ -1032,6 +1051,9 @@ def main():
     top = update_top_coins(platforms, now, prev.get('topCoins') or {}, checks)
 
     # --- how much of each pad's activity is trading of its own token, and the multiple without it
+    for p in platforms:
+        if (p.get('tokenShare') or {}).get('type') in ('topcoins', 'pons'):
+            token_pool_check(p, top.get(p['id']) or {}, checks)
     for x, p in zip(plats, platforms):
         ts = safe(lambda: token_share(p, x, top.get(x['id']) or {}, win))
         x['tokenShare'] = ts

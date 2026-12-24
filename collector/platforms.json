@@ -31,6 +31,9 @@
       },
       "topcoins": {
         "type": "etchy"
+      },
+      "tokenShare": {
+        "type": "topcoins"
       }
     },
     {
@@ -160,6 +163,9 @@
       },
       "topcoins": {
         "type": "montra"
+      },
+      "tokenShare": {
+        "type": "topcoins"
       }
     }
   ]
