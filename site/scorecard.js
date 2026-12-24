@@ -39,7 +39,7 @@ const COLOR = {pass: 'var(--ok)', warn: 'var(--warn)', fail: 'var(--bad)', info:
 const img = (p, s) => `<img src="${esc(p.logo)}" alt="" width="${s}" height="${s}">`;
 
 let D = null, chart = null;
-const ui = {m: 'rev', r: 30, log: false, t: 'line'};
+const ui = {m: 'rev', r: 14, log: false, t: 'line'};
 
 function header() {
   const W = D.window;
@@ -62,7 +62,9 @@ function cards() {
   const end = D.window.end;
   const open = new Set([...document.querySelectorAll('#cards .pc.open')].map(e => e.id));   // keep what the reader expanded
   $('cards').classList.toggle('by3', D.platforms.length % 3 === 0 && D.platforms.length % 4 !== 0);
-  const row = (label, value, tip) => `<div class="row"><span>${label}</span><b${tip ? ` title="${esc(tip)}"` : ''}>${value}</b></div>`;
+  // every label carries a plain-language explanation: hover on desktop, tap or focus elsewhere
+  const tip = (label, text, cls = '') => text ? `<span class="tip ${cls}" tabindex="0" data-tip="${esc(text)}">${label}</span>` : label;
+  const row = (label, value, text) => `<div class="row"><span>${tip(label, text)}</span><b>${value}</b></div>`;
   // cheapest first by the multiple without own-token trading; pads without that figure go last, by their plain multiple
   const key = p => p.multipleEx != null ? [0, p.multipleEx] : [1, p.multiple != null ? p.multiple : Infinity];
   const order = [...D.platforms].sort((a, b) => key(a)[0] - key(b)[0] || key(a)[1] - key(b)[1]);
@@ -71,27 +73,30 @@ function cards() {
     const t = p.tokenShare, tk = '$' + esc(p.ticker), ex = p.multipleEx != null;
     const basis = t ? (t.basis === 'volume' ? 'launchpad volume' : t.basis === 'fees' ? 'launchpad fee income' : 'launchpad revenue') : 'launchpad trading';
     const off = t && t.all24 > 0 && t.pool24 != null ? Math.max(0, 1 - t.pool24 / t.all24) : null;
+    const T = '$' + p.ticker, site = p.revenueSite;
+    const wo = `Market cap ÷ (7-day revenue × 52), counting only revenue from coins launched on ${p.name}. Revenue from people trading ${T} itself is left out, because it follows interest in the token rather than use of the launchpad. Lower means more revenue for each dollar of market cap.${t ? ' ' + t.how : ''}`;
+    const wi = `Market cap ÷ (7-day revenue × 52), counting all of ${p.name}'s revenue, including fees from trading ${T} itself. Lower means more revenue for each dollar of market cap. It is one week's pace, not a forecast.`;
     return `<div class="card pc${open.has('pad-' + p.id) ? ' open' : ''}" id="pad-${esc(p.id)}" style="--c:${p.color}">
-<div class="hd">${img(p, 44)}<div><div class="nm">${esc(p.name)}</div><div class="tk">${tk} · ${esc(p.chain)}</div></div><div class="mc"><b>${short(p.mcap)}</b><span>market cap</span></div></div>
+<div class="hd">${img(p, 44)}<div><div class="nm">${esc(p.name)}</div><div class="tk">${tk} · ${esc(p.chain)}</div></div><div class="mc"><b>${short(p.mcap)}</b>${tip('market cap', `Value of all ${T} in circulation at the current price. From CoinGecko, updated hourly and cross-checked against DexScreener.`, 'r')}</div></div>
 <div class="hl">
-<div><span>7-DAY REVENUE</span><b>${short(p.rev7)}</b><i>${p.wow == null ? '&nbsp;' : (p.wow >= 0 ? '+' : '') + (p.wow * 100).toFixed(0) + '% vs prior 7d'}</i></div>
-<div><span>MCAP / YEARLY REV</span><b title="${esc(t ? t.how : '')}">${mult(ex ? p.multipleEx : p.multiple)}</b><i>${ex ? 'w/o ' + tk + (t && !t.exact ? ' · est.' : '') : 'with ' + tk}</i></div>
+<div>${tip('7-DAY REVENUE', `${p.name}'s own share of trading and launch fees over the last 7 finished days (UTC), before buybacks and burns. Payouts to coin creators and holders are not counted. Source: ${site}. The line below compares it with the 7 days before.`)}<b>${short(p.rev7)}</b><i>${p.wow == null ? '&nbsp;' : (p.wow >= 0 ? '+' : '') + (p.wow * 100).toFixed(0) + '% vs prior 7d'}</i></div>
+<div>${tip('MCAP / YEARLY REV', ex ? wo : wi, 'r')}<b>${mult(ex ? p.multipleEx : p.multiple)}</b><i>${ex ? 'w/o ' + tk + (t && !t.exact ? ' · est.' : '') : 'with ' + tk}</i></div>
 </div>
 <button type="button" class="xp" aria-expanded="${open.has('pad-' + p.id)}"><span class="x1">All stats</span><span class="x2">Fewer stats</span></button>
 <div class="det">
 <div class="grp">Revenue</div>
-${row('Annualized (7 days × 52)', short(p.rev7 * 52))}
-${row(dS(end) + ' revenue', short(p.latest))}
-${row('Today so far' + (p.today && p.today.estimate ? ' (est.)' : ''), p.today ? short(p.today.usd) : 'n/a', p.today ? p.today.how : 'Not reported intraday')}
-<div class="row"><span>Week over week</span>${chg(p.wow)}</div>
+${row('Annualized (7 days × 52)', short(p.rev7 * 52), `The last 7 days of revenue multiplied by 52: what ${p.name} would earn in a year if every week looked like this one. A pace, not a forecast.`)}
+${row(dS(end) + ' revenue', short(p.latest), `Revenue on the latest finished day (UTC) that every launchpad has reported.${p.estDays && p.estDays.includes(end) ? ' This day is an estimate until the source posts its final figure.' : ''}`)}
+${row('Today so far' + (p.today && p.today.estimate ? ' (est.)' : ''), p.today ? short(p.today.usd) : 'n/a', `Revenue for the current UTC day up to the last hourly update, so it is always a partial day. ${p.today ? 'How it is measured: ' + p.today.how + '.' : p.name + ' does not report revenue during the day.'}`)}
+<div class="row"><span>${tip('Week over week', 'Change in 7-day revenue compared with the 7 days before it.')}</span>${chg(p.wow)}</div>
 <div class="grp">Valuation</div>
-${row('Multiple w/o ' + tk + (t && !t.exact ? ' (est.)' : ''), mult(p.multipleEx), t ? t.how : '')}
-${row('Multiple with ' + tk + ' trading', mult(p.multiple))}
-${row(tk + ' share of ' + basis, t ? (t.pct * 100).toFixed(1) + '%' : 'n/a', t ? t.how : 'Not measurable from what this pad publishes')}
-${off != null ? row(tk + ' traded on other exchanges', (off * 100).toFixed(0) + '% · ' + short(t.all24 - t.pool24) + '/day', 'Trading of ' + '$' + p.ticker + ' on exchanges that pay the launchpad no fee. It is not part of the launchpad\'s volume or revenue, so it is left out of the share above. Last 24 hours, DexScreener.') : ''}
-${row('Price, 7 days', pc(p.priceChg && p.priceChg['7d']))}
+${row('Multiple w/o ' + tk + (t && !t.exact ? ' (est.)' : ''), mult(p.multipleEx), t ? wo : `Not available: ${p.name} does not publish enough to separate ${T} trading from the rest.`)}
+${row('Multiple with ' + tk + ' trading', mult(p.multiple), wi)}
+${row(tk + ' share of ' + basis, t ? (t.pct * 100).toFixed(1) + '%' : 'n/a', t ? `How much of ${p.name}'s own fee-paying activity is people trading ${T} rather than coins launched on the pad. Lower means the business leans less on its own token. ${t.how}` : 'Not measurable from what this pad publishes.')}
+${off != null ? row(tk + ' traded elsewhere', (off * 100).toFixed(0) + '% · ' + short(t.all24 - t.pool24) + '/day', `Share of all ${T} trading in the last 24 hours that happened on exchanges that pay ${p.name} no fee. It is not part of the launchpad's volume or revenue, so it is left out of the share above. From DexScreener.`) : ''}
+${row('Price, 7 days', pc(p.priceChg && p.priceChg['7d']), `Change in the price of ${T} over the last 7 days. From CoinGecko.`)}
 <div class="grp">Supply</div>
-${row('Burned', burnTxt(p))}
+${row('Burned', burnTxt(p), p.burn ? `${T} permanently removed from supply through buybacks and other burns, all time, and that amount as a share of every token ever issued. Source: ${p.burn.site || p.name}.` : `${p.name} does not publish a burn figure.`)}
 </div>${buyLink(p)}</div>`; }).join('');
 }
 document.addEventListener('click', e => {
