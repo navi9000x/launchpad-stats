@@ -37,8 +37,15 @@ function niceMax(v) {                // axis top and step
   return {max: Math.max(step, Math.ceil(v / step) * step), step};
 }
 const axisLab = v => v >= 1e6 ? `$${+(v / 1e6).toFixed(2)}M` : `$${+(v / 1e3).toFixed(1)}K`;
-const mult = p => p.multiple == null ? 'n/a' : p.multiple.toFixed(1) + 'x';
-const mult2 = p => p.multiple == null ? 'n/a' : p.multiple.toFixed(2) + 'x';
+// The lead multiple leaves out revenue from trading the pad's own token. It is used only when every
+// pad in the graphic has it, so one column never mixes two definitions.
+let EXM = false;
+const lm = p => EXM ? p.multipleEx : p.multiple;
+const mult = p => lm(p) == null ? 'n/a' : lm(p).toFixed(1) + 'x';
+const mult2 = p => lm(p) == null ? 'n/a' : lm(p).toFixed(2) + 'x';
+const multHead = () => EXM ? 'MCAP / ANN. REV, W/O OWN TOKEN' : 'MCAP / ANN. REV';
+const multTile = e => EXM ? `MCAP TO ANN. REV, W/O $${esc(e.ticker)}` : 'MCAP TO ANNUALIZED REV';
+const multSub = e => EXM ? `${e.multiple.toFixed(2)}x with $${esc(e.ticker)} trading${e.tokenShare && !e.tokenShare.exact ? '. Est.' : ''}` : 'Last 7 days x 52';
 
 function bg(w, h, extra = '') {
   return `width:${w}px;height:${h}px;box-sizing:border-box;color:#FFF;font-family:Inter,sans-serif;background-color:#0E0B09;` +
@@ -67,8 +74,9 @@ function partial(D) {
   if (!P.some(p => p.today && p.today.usd > 0)) return null;
   return {date: t.date, hours: t.hours, val: p => (p.today && p.today.usd > 0 ? p.today.usd : null), est: p => !!(p.today && p.today.estimate)};
 }
-const SRCS = {etchy: 'Etchy: etchy.fun', stonkfun: 'StonkFun: revenue after creator and reward payouts (DefiLlama)', pons: 'PONS: ponsfamily.com', montra: 'Montra: DefiLlama, matches montramarkets.xyz'};
-const srcText = P => P.map(p => SRCS[p.id] || `${p.name}: ${p.revenue && p.revenue.label || 'see scorecard'}`).join('. ') + '.';
+const SRCS = {etchy: 'Etchy: etchy.fun', stonkfun: 'StonkFun: revenue after creator and reward payouts (DefiLlama)', pons: 'PONS: ponsfamily.com', montra: 'Montra: DefiLlama, matches montramarkets.xyz',
+  hookit: 'HOOKIT: hookit.fun/stats', quadra: 'Quadra: quadracomputer.xyz/revenue'};
+const srcText = P => P.map(p => SRCS[p.id] || `${p.name}: ${p.revenueSite || 'see scorecard'}`).join('. ') + '.' + (EXM ? " Multiples leave out revenue from trading each pad's own token; method on the scorecard." : '');
 function common(D) {
   const W = D.window;
   const f0 = pick(D)[0];
@@ -76,6 +84,7 @@ function common(D) {
   let P = [f0, ...order.filter(p => p !== f0)].map(p => ({...p}));
   const R0 = P.reduce((a, p) => a + p.rev7, 0), M0 = P.reduce((a, p) => a + p.mcap, 0);
   P.forEach(p => { p.revShare = p.rev7 / R0; p.mcapShare = p.mcap / M0; });
+  EXM = P.every(p => p.multipleEx != null && p.multiple != null);
   const by = Object.fromEntries(P.map(p => [p.id, p]));
   const e = P[0];
   const vs = P.slice(1).sort((a, b) => b.mcap - a.mcap)[0];   // comparison pad: the largest market cap among the others
@@ -102,7 +111,7 @@ function gValuation(D) {
 <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:19px;font-weight:600">Share of combined revenue vs share of combined market cap</div><div style="display:flex;gap:18px">${legend}</div></div>
 ${bar('7-day revenue', 'revShare')}${bar('Market cap', 'mcapShare')}</div>`;
   const cols = 'grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,1fr)';
-  const th = `<div style="display:grid;${cols};padding:8px 16px;font-size:12.5px;font-weight:600;letter-spacing:.1em;color:#B8ADA3"><div>PLATFORM</div><div style="text-align:right">7D REVENUE</div><div style="text-align:right">MARKET CAP</div><div style="text-align:right">REV SHARE</div><div style="text-align:right">MCAP SHARE</div><div style="text-align:right">MCAP / ANN. REV</div></div>`;
+  const th = `<div style="display:grid;${cols};padding:8px 16px;font-size:12.5px;font-weight:600;letter-spacing:.1em;color:#B8ADA3"><div>PLATFORM</div><div style="text-align:right">7D REVENUE</div><div style="text-align:right">MARKET CAP</div><div style="text-align:right">REV SHARE</div><div style="text-align:right">MCAP SHARE</div><div style="text-align:right">${multHead()}</div></div>`;
   const num = 'font-size:20px;font-weight:700';
   const trs = P.map((p, i) => {
     const lead = p.id === e.id;
@@ -127,7 +136,7 @@ ${bar('7-day revenue', 'revShare')}${bar('Market cap', 'mcapShare')}</div>`;
   const rr = e.rev7 / vs.rev7, mr = vs.mcap / e.mcap;
   const vsSub = mr >= 1 ? `the revenue at 1/${Math.round(mr)} the market cap` : `the revenue at ${(1 / mr).toFixed(1)}x the market cap`;
   const right = hero +
-    tile('MCAP TO ANNUALIZED REV', mult2(e), 'Last 7 days x 52', ACC, 48) +
+    tile(multTile(e), mult2(e), multSub(e), ACC, 48) +
     tile(`${dShort(W.end).toUpperCase()} REVENUE`, money(e.latest), recSub, '#FFF', 40) +
     tile(`VS ${NAME(vs)}`, rr.toFixed(1) + 'x', vsSub, '#FFF', 46);
   const ft = `Revenue = each platform's own share of trading fees, ${win} (UTC), before buybacks and burns, counted when claimed. Sources: ${srcText(P)} Market caps: CoinGecko circulating, ${mcapTime}. Annualized = 7 days x 52.`;
@@ -257,7 +266,7 @@ function gEtchy(D) {
 <div style="display:flex;justify-content:space-between;align-items:center"><div style="display:flex;align-items:center;gap:10px"><div style="width:16px;height:16px;border-radius:4px;background:${ACC}"></div><div style="font-size:18px;font-weight:600">${esc(e.name)} daily fee revenue</div></div><div style="font-size:15px;color:#B8ADA3">${note}</div></div>
 <div style="flex:1 1 auto;display:flex;gap:14px;align-items:stretch;border-bottom:1px solid #3A2E25">${bars}</div></div>`;
   const cols = 'grid-template-columns:minmax(0,1.5fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1fr)';
-  const th = `<div style="display:grid;${cols};padding:10px 16px;font-size:13px;font-weight:600;letter-spacing:.1em;color:#B8ADA3"><div>PLATFORM</div><div>CHAIN</div><div style="text-align:right">7D REVENUE</div><div style="text-align:right">WOW</div><div style="text-align:right">MARKET CAP</div><div style="text-align:right">MCAP / ANN. REV</div></div>`;
+  const th = `<div style="display:grid;${cols};padding:10px 16px;font-size:13px;font-weight:600;letter-spacing:.1em;color:#B8ADA3"><div>PLATFORM</div><div>CHAIN</div><div style="text-align:right">7D REVENUE</div><div style="text-align:right">WOW</div><div style="text-align:right">MARKET CAP</div><div style="text-align:right">${multHead()}</div></div>`;
   const trs = P.map((r, i) => {
     const lead = r.id === e.id, w = r.wow;
     const wc = w == null ? '#B8ADA3' : lead ? (w >= 0 ? '#FFB257' : '#FF7A7A') : (w >= 0 ? '#4ADE80' : '#FF7A7A');
@@ -272,14 +281,14 @@ function gEtchy(D) {
 <div style="text-align:right;font-size:22px;font-weight:700;color:${lead ? '#FFB257' : '#FFFFFF'}">${mult(r)}</div></div>`;
   }).join('');
   const table = `<div style="${CARD}padding:8px 14px 12px;flex:1 1 auto;display:flex;flex-direction:column;justify-content:space-between">${th}${trs}</div>`;
-  const peers = P.slice(1).map(p => p.multiple).filter(x => x != null).sort((a, b) => a - b);
+  const peers = P.slice(1).map(lm).filter(x => x != null).sort((a, b) => a - b);
   const card = (lab, sub, big, color, size) => `<div style="${CARD}flex:1 1 0;display:flex;justify-content:space-between;align-items:center;padding:0 24px">
 <div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:15px;font-weight:600;letter-spacing:.14em;color:#B8ADA3">${lab}</div><div style="font-size:16px;color:#D6CCC2">${sub}</div></div>
 <div style="font-size:${big.length > 4 ? Math.round(size * 0.8) : size}px;font-weight:700;color:${color};white-space:nowrap">${big}</div></div>`;
   const cards = `<div style="${CARD}flex:1.2 1 0;background:linear-gradient(135deg,rgba(247,147,26,.30),rgba(20,14,8,.97) 70%);border:1.5px solid rgba(247,147,26,.85);box-shadow:0 0 34px rgba(247,147,26,.35);display:flex;align-items:center;gap:18px;padding:0 24px">
 ${img(e, 80, 18)}<div style="display:flex;flex-direction:column;gap:4px"><div style="font-size:17px;font-weight:700;letter-spacing:.08em;color:#FFB257">${NAME(e)} · 7D FEE REVENUE</div>
 <div style="font-size:54px;line-height:1;font-weight:700;text-shadow:0 0 20px rgba(247,147,26,.45)">${money(e.rev7)}</div></div></div>` +
-    card('MCAP TO ANNUALIZED REV', peers.length ? `Peers: ${peers[0].toFixed(1)}x to ${peers[peers.length - 1].toFixed(1)}x` : '', mult(e), ACC, 56) +
+    card(multTile(e), peers.length ? `Peers: ${peers[0].toFixed(1)}x to ${peers[peers.length - 1].toFixed(1)}x` : '', mult(e), ACC, 56) +
     card('WEEK OVER WEEK', e.prev7 == null ? 'Prior week not available' : `${fK(e.prev7)} to ${fK(e.rev7)}`, e.wow == null ? 'n/a' : signPct(e.wow), e.wow != null && e.wow < 0 ? '#FF7A7A' : ACC, 50) +
     card(`SHARE OF FEES, ${P.length === 2 ? 'BOTH PADS' : 'ALL ' + P.length}`, `Record day ${dShort(e.best.d)}: ${money(e.best.usd)}`, pct(e.revShare), '#FFFFFF', 50);
   const title = e.latestIsRecord ? 'Record revenue day' : 'Daily fee revenue';
@@ -326,7 +335,7 @@ const renderG = (g, D) => theme(g.fn(D), common(D).e);
 function keyText(D) {
   const {P, e, vs, R, M, win} = common(D);
   return [`Launchpad fee revenue, ${win} (UTC)`, `Combined: ${money(R)}`, '',
-    ...P.map(p => `${p.name}: ${money(p.rev7)} revenue, ${fM(p.mcap)} mcap, ${mult2(p)} mcap/annualized rev, ${pct(p.revShare)} of revenue, ${pct(p.mcapShare)} of mcap${p.wow == null ? '' : ', ' + signPct(p.wow) + ' WoW'}`),
+    ...P.map(p => `${p.name}: ${money(p.rev7)} revenue, ${fM(p.mcap)} mcap, ${mult2(p)} mcap/annualized rev${EXM ? ' without own-token trading (' + p.multiple.toFixed(2) + 'x with it)' : ''}, ${pct(p.revShare)} of revenue, ${pct(p.mcapShare)} of mcap${p.wow == null ? '' : ', ' + signPct(p.wow) + ' WoW'}`),
     '', `${e.name} vs ${vs.name}: ${(e.rev7 / vs.rev7).toFixed(2)}x the revenue at ${vs.mcap >= e.mcap ? '1/' + (vs.mcap / e.mcap).toFixed(1) : (e.mcap / vs.mcap).toFixed(1) + 'x'} the market cap`,
     `${e.name} ${dShort(D.window.end)}: ${money(e.latest)}${e.latestIsRecord ? ' (highest day on record)' : ` (record: ${money(e.best.usd)} on ${dShort(e.best.d)})`}`,
     ...(() => { const PT = partial(D); return PT ? ['', `${dShort(PT.date)} so far (${PT.hours} of 24h UTC):`, ...P.map(p => `${p.name}: ${PT.val(p) == null ? 'not reported intraday' : money(PT.val(p)) + (PT.est(p) ? ' (estimate)' : '')}`)] : []; })()].join('\n');
