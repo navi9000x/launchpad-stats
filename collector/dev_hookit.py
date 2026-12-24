@@ -112,13 +112,13 @@ def price_history(addr, cache, today, info):
     Returns (closes, source, note). Cached per asset for a day."""
     key = addr.lower()
     c = cache.get(key) or {}
-    if c.get('fetched') == today and c.get('closes'):
+    if c.get('v') == 2 and c.get('fetched') == today and c.get('closes'):
         return c['closes'], c.get('source'), None
     meta = info.get(WETH if key == ZERO else key) or {}
     sym = (meta.get('symbol') or '').upper()
     tried = []
     def keep(closes, src):
-        cache[key] = {'fetched': today, 'source': src, 'symbol': sym, 'closes': closes}
+        cache[key] = {'v': 2, 'fetched': today, 'source': src, 'symbol': sym, 'closes': closes}
         return closes, src, None
     # 1. ETH: CoinGecko history
     if key in (ZERO, WETH) or sym in ('ETH', 'WETH'):
@@ -153,7 +153,7 @@ def price_history(addr, cache, today, info):
         px, src = float(meta['price']), 'GeckoTerminal spot price, last 7 days only'
     if px:
         days = {(dt.date.fromisoformat(today) - dt.timedelta(days=i)).isoformat(): px for i in range(8)}
-        cache[key] = {'fetched': today, 'source': src, 'symbol': sym, 'closes': days, 'estimate': True}
+        cache[key] = {'v': 2, 'fetched': today, 'source': src, 'symbol': sym, 'closes': days, 'estimate': True}
         return days, src, None
     if c.get('closes'):
         return c['closes'], c.get('source'), 'using cached prices (' + '; '.join(tried) + ')'
@@ -277,7 +277,9 @@ def main():
     # --- cross-check: HOOKIT's own 24h volume per coin vs DexScreener
     try:
         L = collect.get('https://www.hookit.fun/api/launches')
-        L = L.get('launches') or L.get('data') or [] if isinstance(L, dict) else L
+        if isinstance(L, dict):
+            out['launchesKeys'] = sorted(L.keys())[:20]
+            L = next((v for v in L.values() if isinstance(v, list) and v and isinstance(v[0], dict)), [])
         rows = []
         for t in L or []:
             addr = (t.get('contractAddress') or t.get('address') or '').lower()
