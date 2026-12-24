@@ -239,6 +239,13 @@ D3d = run(tmp, {'fees/montra?dataType=dailyRevenue': chart(MONTRA[:10] + [0.0] +
 c11 = {r['d']: r for r in D3d['recent']}['2026-12-11']['cells']['montra']
 assert c11['estimate'] and abs(c11['usd'] - MONTRA[10]) < 0.01, c11
 assert any(c['pid'] == 'montra' and c['check'] == 'Estimated days' and '2026-12-11' in c['detail'] for c in D3d['checks'])
+# 5e. same when DefiLlama leaves the day out altogether instead of posting $0
+_ch = chart(MONTRA); _k = 'totalDataChart' if isinstance(_ch, dict) and 'totalDataChart' in _ch else None
+if _k:
+    _ch = dict(_ch); _ch[_k] = [r for r in _ch[_k] if r[0] != ts('2026-12-11')]
+    D3e = run(tmp, {'fees/montra?dataType=dailyRevenue': _ch})
+    c11e = {r['d']: r for r in D3e['recent']}['2026-12-11']['cells']['montra']
+    assert c11e['estimate'] and abs(c11e['usd'] - MONTRA[10]) < 0.01, c11e
 # 5b. a source with no way to fill still holds the window and says so
 D3b = run(tmp, {'fees/montra?dataType=dailyRevenue': chart(MONTRA[:-1] + [0.0]), 'montramarkets.xyz/api/stats/daily': RuntimeError('down')})
 assert D3b['window']['end'] == '2026-12-13' and any(c['check'] == 'Window' and 'Montra' in c['detail'] for c in D3b['checks'])

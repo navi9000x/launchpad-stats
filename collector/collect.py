@@ -245,7 +245,7 @@ def fill_montra(d, today, price):
     out = {day: v * ratio for day, v in api.items() if last < day < today}
     # DefiLlama sometimes posts $0 for a day Montra itself shows fees for: treat that day as not reported yet
     for day, v in api.items():
-        if dshift(last, -14) <= day <= last and d.get(day) == 0 and v * ratio > 25:
+        if dshift(last, -14) <= day <= last and not d.get(day) and v * ratio > 25:    # $0 or missing altogether
             out[day] = v * ratio
     return out, ratio
 
