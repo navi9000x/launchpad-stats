@@ -87,6 +87,19 @@ class Rpc:
     def block_ts(self, n):
         return int(self.call('eth_getBlockByNumber', [hex(n), False])['timestamp'], 16)
 
+    def block_at_ts(self, ts, hi=None):
+        """First block whose timestamp is >= ts, by binary search (works when block time changed over the chain's life)."""
+        lo = 0
+        if hi is None:
+            hi = self.head()[0]
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if self.block_ts(mid) < ts:
+                lo = mid + 1
+            else:
+                hi = mid
+        return lo
+
     def logs(self, flt, a, b, chunk=45000, min_chunk=200, deadline=None, on_chunk=None):
         """All logs for filter `flt` over blocks a..b. Shrinks the range when a node refuses and grows it back slowly.
         Returns (logs, last_block_done); stops early at `deadline` (time.time() value) so a run can resume later."""
@@ -136,7 +149,21 @@ def ts_of(block, head, head_ts, block_time):
     return int(head_ts - (head - block) * block_time)
 
 
-def blockscout_logs(base, address, topic0, a, b, get, max_pages=400):
+def http_json(url, tries=3, timeout=45):
+    """GET JSON with a browser-like User-Agent (some explorers refuse others) and short retries."""
+    last = None
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) launchpad-stats', 'Accept': 'application/json'})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode())
+        except Exception as e:  # noqa: BLE001
+            last = e
+            time.sleep(8 * (i + 1) if getattr(e, 'code', None) == 429 else 2 * (i + 1))
+    raise RuntimeError(f'{url.split("?")[0]}: {str(last)[:120]}')
+
+
+def blockscout_logs(base, address, topic0, a, b, get=http_json, max_pages=400):
     """Fallback log reader over a Blockscout explorer's Etherscan-style API (1,000 logs a page)."""
     out, seen, x = [], set(), a
     for _ in range(max_pages):

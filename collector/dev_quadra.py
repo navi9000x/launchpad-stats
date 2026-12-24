@@ -32,7 +32,6 @@ T_LAUNCHED = evm.topic('Launched(address,address,bytes32,uint256,uint256)')
 T_REFERRED = evm.topic('Referred(address,address)')
 T_INIT = evm.topic('Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)')
 T_SWAP = evm.topic('Swap(bytes32,address,int128,int128,uint160,uint128,int24,uint24)')
-BLOCK_TIME = 2
 START_DAY = '2026-10-15'            # a week before the first Quadra hook went live (DefiLlama: Oct 22, 2026)
 CHUNK = 45000
 ID_BATCH = 150
@@ -73,7 +72,12 @@ def scan(rpc, cache, head, head_ts, deadline):
     """Read new blocks chunk by chunk. A chunk is committed to the cache only when all three reads for it succeeded."""
     pools, diag = cache['pools'], cache['diag']
     start_ts = int(dt.datetime.combine(dt.date.fromisoformat(START_DAY), dt.time(), UTC).timestamp())
-    x = (cache['scannedTo'] + 1) if cache['scannedTo'] else evm.block_at(start_ts, head, head_ts, BLOCK_TIME)
+    x = (cache['scannedTo'] + 1) if cache['scannedTo'] else rpc.block_at_ts(start_ts, head)
+    edge = {}                                     # block -> timestamp at chunk edges (Base's block time has changed over time)
+    def ts_edge(n):
+        if n not in edge:
+            edge[n] = rpc.block_ts(n)
+        return edge[n]
     safe = head - 5
     cutoff_hour = int(head_ts // 3600) - 30
     while x <= safe and time.time() < deadline:
@@ -114,13 +118,14 @@ def scan(rpc, cache, head, head_ts, deadline):
                 p['r'] = 1
         # 3. swaps in every known pool
         ids = [pid for pid, p in pools.items() if p['b'] <= y]
+        tx, ty = ts_edge(x), ts_edge(y)
         agg_days, agg_pd, agg_ph = {}, {}, {}
         for i in range(0, len(ids), ID_BATCH):
             slogs, _ = rpc.logs({'address': PM, 'topics': [T_SWAP, ids[i:i + ID_BATCH]]}, x, y, chunk=CHUNK)
             for l in slogs:
                 pid = l['topics'][1].lower()
                 p = pools[pid]
-                ts = int(l['blockTimestamp'], 16) if l.get('blockTimestamp') else evm.ts_of(int(l['blockNumber'], 16), head, head_ts, BLOCK_TIME)
+                ts = int(l['blockTimestamp'], 16) if l.get('blockTimestamp') else int(tx + (ty - tx) * (int(l['blockNumber'], 16) - x) / max(1, y - x))
                 d = hk.day(ts)
                 qa = evm.i256(l['data'], 1 if p['s'] == 0 else 0)          # quote-side amount; negative = trader paid it in (a buy)
                 fee = min(evm.u256(l['data'], 5), 999999) / 1e6
@@ -336,16 +341,13 @@ def build(cache, complete, head_ts, errors, notes):
     return out
 
 
-def main(budget=400):
+def main(budget=480):
     errors, notes = [], []
     cache = load_cache()
     rpc = evm.Rpc(RPCS)
     complete, head_ts = False, int(time.time())
     try:
         head, head_ts = rpc.head()
-        drift = abs(rpc.block_ts(head - 100000) - evm.ts_of(head - 100000, head, head_ts, BLOCK_TIME))
-        if drift > 120:
-            raise RuntimeError(f'Base block time drifted {drift}s')
         complete = scan(rpc, cache, head, head_ts, time.time() + budget)
     except Exception as e:  # noqa: BLE001
         errors.append(f'scan: {str(e)[:220]}')

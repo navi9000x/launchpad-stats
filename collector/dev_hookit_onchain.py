@@ -17,6 +17,7 @@ import evm
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEV = os.path.join(ROOT, 'site', 'data', 'dev.json')
 PRICES = os.path.join(ROOT, 'site', 'data', 'dev_prices.json')
+STATE = os.path.join(ROOT, 'site', 'data', 'dev_hookit_onchain.json')
 RPCS = ['https://rpc-gel.inkonchain.com', 'https://rpc-qnd.inkonchain.com', 'https://ink.drpc.org']
 SCOUT = 'https://explorer.inkonchain.com/api'
 DIST = '0xaf9AA3268aa4fCc2a71cE82a24cf717b9E8746E0'
@@ -29,6 +30,14 @@ MODEL_PROTOCOL_PCT = 0.30
 UTC = dt.timezone.utc
 
 
+def collect_load(p):
+    try:
+        o = json.load(open(p))
+        return o if o.get('v') == 1 else {'v': 1}
+    except Exception:  # noqa: BLE001
+        return {'v': 1}
+
+
 def px(closes, d):
     t = dt.date.fromisoformat(d)
     for i in range(8):
@@ -38,85 +47,98 @@ def px(closes, d):
     return None
 
 
-def measure(rpc, dev, prices, now, budget=330):
+def day_logs(rpc, d, head, head_ts, deadline):
+    """All fee events of one UTC day: Blockscout first (1,000 events a call), Ink RPC second."""
+    t0 = int(dt.datetime.combine(d, dt.time(), UTC).timestamp())
+    a = evm.block_at(t0, head, head_ts, BLOCK_TIME) - 120
+    b = min(head, evm.block_at(t0 + 86400, head, head_ts, BLOCK_TIME) + 120)
+    errs = []
+    try:
+        logs = []
+        for t in (T_NOTIFIED, T_BUYBACK):
+            logs += evm.blockscout_logs(SCOUT, DIST, t, a, b)
+        return [(int(l['timeStamp'], 16), l) for l in logs], 'Blockscout explorer.inkonchain.com', errs
+    except Exception as e:  # noqa: BLE001
+        errs.append(f'blockscout {d}: {str(e)[:140]}')
+    logs, done = rpc.logs({'address': DIST, 'topics': [[T_NOTIFIED, T_BUYBACK]]}, a, b, chunk=20000, deadline=deadline)
+    if done < b:
+        raise RuntimeError(f'{d}: ran out of time at block {done} of {b}')
+    ts = lambda l: int(l['blockTimestamp'], 16) if l.get('blockTimestamp') else evm.ts_of(int(l['blockNumber'], 16), head, head_ts, BLOCK_TIME)
+    return [(ts(l), l) for l in logs], 'Ink RPC ' + rpc.urls[0].split('/')[2], errs
+
+
+def measure(rpc, dev, prices, now, cache, budget=400):
+    """Finished days never change, so each is read once and kept in the cache; a run only reads days it has not seen."""
     today = now.date()
     start, end = today - dt.timedelta(days=7), today - dt.timedelta(days=1)
     res = {'window': {'start': start.isoformat(), 'end': end.isoformat()}, 'errors': [], 'modelProtocolPct': MODEL_PROTOCOL_PCT}
-    t0 = int(dt.datetime.combine(start, dt.time(), UTC).timestamp())
-    t1 = int(dt.datetime.combine(today, dt.time(), UTC).timestamp())
-    logs, source = None, None
-    try:
-        head, head_ts = rpc.head()
-        a = evm.block_at(t0, head, head_ts, BLOCK_TIME) - 120
-        b = min(head, evm.block_at(t1, head, head_ts, BLOCK_TIME) + 120)
-        # anchor check: block time really is constant
-        drift = abs(rpc.block_ts(a) - evm.ts_of(a, head, head_ts, BLOCK_TIME))
-        if drift > 600:
-            raise RuntimeError(f'block time drifted {drift}s; not trusting block ranges')
-        logs, done = rpc.logs({'address': DIST, 'topics': [[T_NOTIFIED, T_BUYBACK]]}, a, b, chunk=20000, deadline=time.time() + budget)
-        if done < b:
-            raise RuntimeError(f'ran out of time at block {done} of {b}')
-        ts = lambda l: int(l['blockTimestamp'], 16) if l.get('blockTimestamp') else evm.ts_of(int(l['blockNumber'], 16), head, head_ts, BLOCK_TIME)
-        source = 'Ink RPC ' + rpc.urls[0].split('/')[2]
-    except Exception as e:  # noqa: BLE001
-        res['errors'].append(f'rpc: {str(e)[:200]}')
-        logs = None
-    if logs is None:
+    deadline = time.time() + budget
+    days, dec = cache.setdefault('days', {}), cache.setdefault('decimals', {ZERO: 18})
+    want = [start + dt.timedelta(days=i) for i in range(7)]
+    missing = [d for d in reversed(want) if d.isoformat() not in days]        # newest first: the most useful day lands first
+    if missing:
         try:
-            first = int(collect.get(f'{SCOUT}?module=block&action=getblocknobytime&timestamp={t0}&closest=before')['result']['blockNumber'])
-            last = int(collect.get(f'{SCOUT}?module=block&action=getblocknobytime&timestamp={t1}&closest=after')['result']['blockNumber'])
-            logs = []
-            for t in (T_NOTIFIED, T_BUYBACK):
-                logs += evm.blockscout_logs(SCOUT, DIST, t, first, last, collect.get)
-            ts = lambda l: int(l['timeStamp'], 16)
-            source = 'Blockscout explorer.inkonchain.com'
+            head, head_ts = rpc.head()
+            probe = head - 500000
+            drift = abs(rpc.block_ts(probe) - evm.ts_of(probe, head, head_ts, BLOCK_TIME))
+            if drift > 300:
+                raise RuntimeError(f'Ink block time drifted {drift}s; not trusting block ranges')
         except Exception as e:  # noqa: BLE001
-            res['errors'].append(f'blockscout: {str(e)[:200]}')
-            return res
-    res['source'], res['events'] = source, len(logs)
-    dec = {ZERO: 18}
-    cur, days = {}, {}
-    for l in logs:
-        t = ts(l)
-        if not (t0 <= t < t1):
-            continue
-        d = dt.datetime.fromtimestamp(t, UTC).date().isoformat()
-        c = evm.addr_of(l['topics'][1])
-        if c not in dec:
-            try:
-                dec[c] = int(rpc.call('eth_call', [{'to': c, 'data': '0x313ce567'}, 'latest']), 16)
-            except Exception:  # noqa: BLE001
-                dec[c] = (prices.get(c) or {}).get('decimals') or 18
-        units = evm.u256(l['data'], 0) / 10 ** dec[c]
-        kind = 'protocol' if l['topics'][0] == T_NOTIFIED else 'buyback'
-        closes = (prices.get(c) or prices.get(WETH if c == ZERO else c) or {}).get('closes') or {}
-        p = px(closes, d)
-        row = cur.setdefault(c, {'symbol': (prices.get(c) or {}).get('symbol') or ('ETH' if c == ZERO else c[:8]),
-                                 'protocolUnits': 0.0, 'buybackUsd': 0.0, 'protocolUsd': 0.0, 'unpricedUnits': 0.0, 'events': 0})
-        row['events'] += 1
-        dd = days.setdefault(d, {'protocolUsd': 0.0, 'buybackUsd': 0.0, 'events': 0})
-        dd['events'] += 1
-        if kind == 'protocol':
-            row['protocolUnits'] += units
-        if p is None:
-            row['unpricedUnits'] += units
-        else:
-            row[kind + 'Usd'] += units * p
-            dd[kind + 'Usd'] += units * p
+            res['errors'].append(f'head: {str(e)[:160]}')
+            missing = []
+    for d in missing:
+        if time.time() > deadline:
+            res['errors'].append(f'out of time before {d}; the next run continues')
+            break
+        try:
+            rows, source, errs = day_logs(rpc, d, head, head_ts, deadline)
+            res['errors'] += errs
+        except Exception as e:  # noqa: BLE001
+            res['errors'].append(str(e)[:200])
+            break
+        t0 = int(dt.datetime.combine(d, dt.time(), UTC).timestamp())
+        agg = {'protocolUsd': 0.0, 'buybackUsd': 0.0, 'events': 0, 'source': source, 'cur': {}}
+        for t, l in rows:
+            if not (t0 <= t < t0 + 86400):
+                continue
+            c = evm.addr_of(l['topics'][1])
+            if c not in dec:
+                try:
+                    dec[c] = int(rpc.call('eth_call', [{'to': c, 'data': '0x313ce567'}, 'latest']), 16)
+                except Exception:  # noqa: BLE001
+                    dec[c] = 18
+            units = evm.u256(l['data'], 0) / 10 ** dec[c]
+            kind = 'protocol' if l['topics'][0] == T_NOTIFIED else 'buyback'
+            meta = prices.get(c) or prices.get(WETH if c == ZERO else c) or {}
+            p = px(meta.get('closes') or {}, d.isoformat())
+            row = agg['cur'].setdefault(c, {'symbol': 'ETH' if c == ZERO else (meta.get('symbol') or c[:8]), 'protocolUsd': 0.0, 'buybackUsd': 0.0, 'unpricedUnits': 0.0})
+            agg['events'] += 1
+            if p is None:
+                row['unpricedUnits'] += units
+            else:
+                row[kind + 'Usd'] += units * p
+                agg[kind + 'Usd'] += units * p
+        days[d.isoformat()] = agg
+    for k in [k for k in days if k < (today - dt.timedelta(days=40)).isoformat()]:
+        del days[k]
     vol = {r['d']: r['volumeUsd'] for r in dev.get('daily') or []}
-    by_day = []
-    for i in range(7):
-        d = (start + dt.timedelta(days=i)).isoformat()
-        x = days.get(d, {'protocolUsd': 0.0, 'buybackUsd': 0.0, 'events': 0})
-        v = vol.get(d) or 0
-        by_day.append({'d': d, 'protocolUsd': round(x['protocolUsd'], 2), 'buybackUsd': round(x['buybackUsd'], 2), 'events': x['events'],
-                       'volumeUsd': round(v, 2), 'protocolPct': round(x['protocolUsd'] / v * 100, 4) if v else None})
-    tv = sum(r['volumeUsd'] for r in by_day)
-    tp = sum(r['protocolUsd'] for r in by_day)
-    tb = sum(r['buybackUsd'] for r in by_day)
-    res.update({'byDay': by_day, 'volumeUsd': round(tv, 2), 'protocolUsd': round(tp, 2), 'buybackUsd': round(tb, 2),
-                'protocolPct': round(tp / tv * 100, 4) if tv else None,
-                'modelProtocolUsd': round(tv * MODEL_PROTOCOL_PCT / 100, 2),
+    by_day, cur = [], {}
+    for d in want:
+        k = d.isoformat()
+        x = days.get(k)
+        v = vol.get(k) or 0
+        by_day.append({'d': k, 'measured': bool(x), 'protocolUsd': round(x['protocolUsd'], 2) if x else None, 'buybackUsd': round(x['buybackUsd'], 2) if x else None,
+                       'events': x['events'] if x else None, 'volumeUsd': round(v, 2),
+                       'protocolPct': round(x['protocolUsd'] / v * 100, 4) if x and v else None})
+        for c, r in (x or {}).get('cur', {}).items():
+            t = cur.setdefault(c, {'symbol': r['symbol'], 'protocolUsd': 0.0, 'buybackUsd': 0.0, 'unpricedUnits': 0.0})
+            for f in ('protocolUsd', 'buybackUsd', 'unpricedUnits'):
+                t[f] += r[f]
+    got = [r for r in by_day if r['measured']]
+    tv, tp, tb = sum(r['volumeUsd'] for r in got), sum(r['protocolUsd'] for r in got), sum(r['buybackUsd'] for r in got)
+    res.update({'byDay': by_day, 'daysMeasured': len(got), 'volumeUsd': round(tv, 2), 'protocolUsd': round(tp, 2), 'buybackUsd': round(tb, 2),
+                'events': sum(r['events'] for r in got), 'source': ', '.join(sorted({days[r['d']]['source'] for r in got})) or None,
+                'protocolPct': round(tp / tv * 100, 4) if tv and got else None, 'modelProtocolUsd': round(tv * MODEL_PROTOCOL_PCT / 100, 2),
                 'byCurrency': sorted(({'currency': k, **{a: (round(b, 6) if isinstance(b, float) else b) for a, b in v.items()}} for k, v in cur.items()),
                                      key=lambda r: -(r['protocolUsd'] + r['buybackUsd']))[:15]})
     return res
@@ -126,20 +148,22 @@ def main():
     dev = json.load(open(DEV))
     prices = json.load(open(PRICES)) if os.path.exists(PRICES) else {}
     rpc = evm.Rpc(RPCS)
-    res = measure(rpc, dev, prices, dt.datetime.now(UTC))
+    cache = collect_load(STATE)
+    res = measure(rpc, dev, prices, dt.datetime.now(UTC), cache)
+    json.dump(cache, open(STATE, 'w'), separators=(',', ':'))
     res['rpcCalls'], res['rpcFails'] = rpc.calls, rpc.fails
     dev['onchain'] = res
     dev['checks'] = [c for c in dev.get('checks') or [] if c.get('check') != 'On-chain protocol fees']
     if res.get('protocolPct') is not None:
         gap = res['protocolUsd'] / res['modelProtocolUsd'] - 1 if res['modelProtocolUsd'] else 0
         dev['checks'].append({'check': 'On-chain protocol fees', 'status': 'ok' if abs(gap) <= 0.15 else 'warn',
-            'detail': f"Contracts booked ${res['protocolUsd']:,.0f} to the protocol over {res['window']['start']} to {res['window']['end']} "
+            'detail': f"Contracts booked ${res['protocolUsd']:,.0f} to the protocol over {res['daysMeasured']} of the last 7 days "
                       f"({res['protocolPct']:.3f}% of volume; the model expects {MODEL_PROTOCOL_PCT:.2f}%, ${res['modelProtocolUsd']:,.0f}). "
                       f"Difference {gap * 100:+.1f}%. Extra routed to buyback: ${res['buybackUsd']:,.0f}. Source: {res['source']}."})
     else:
         dev['checks'].append({'check': 'On-chain protocol fees', 'status': 'warn', 'detail': 'Could not be measured this run: ' + ' | '.join(res['errors'])[:300]})
     json.dump(dev, open(DEV, 'w'), separators=(',', ':'))
-    print('onchain:', {k: res.get(k) for k in ('source', 'events', 'volumeUsd', 'protocolUsd', 'buybackUsd', 'protocolPct', 'errors')}, 'calls', rpc.calls)
+    print('onchain:', {k: res.get(k) for k in ('source', 'daysMeasured', 'events', 'volumeUsd', 'protocolUsd', 'buybackUsd', 'protocolPct', 'errors')}, 'calls', rpc.calls)
     for r in res.get('byDay') or []:
         print('  ', r)
     for r in (res.get('byCurrency') or [])[:8]:

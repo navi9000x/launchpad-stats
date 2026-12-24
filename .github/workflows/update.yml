@@ -49,7 +49,7 @@ jobs:
 
       - name: Check HOOKIT fees on-chain (dev only)
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 9
         run: python collector/dev_hookit_onchain.py
 
       - name: Fetch dev data (Quadra, from Base)
@@ -78,7 +78,7 @@ jobs:
             cp -a /tmp/fresh/data/. site/data/
             rsync -a --delete /tmp/fresh/coins/ site/coins/
             git add site/data/latest.json site/data/mcap_history.json site/data/coin_history.json site/coins
-            git add site/data/dev.json site/data/dev_prices.json site/data/dev_quadra.json site/data/dev_quadra_cache.json 2>/dev/null || true
+            git add site/data/dev.json site/data/dev_prices.json site/data/dev_quadra.json site/data/dev_quadra_cache.json site/data/dev_hookit_onchain.json 2>/dev/null || true
             git diff --cached --quiet && exit 0
             git commit -q -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC"
             git push -q origin HEAD:main && exit 0
