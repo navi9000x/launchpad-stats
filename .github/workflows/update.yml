@@ -40,6 +40,13 @@ jobs:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
         run: python collector/collect.py
 
+      - name: Fetch dev data (HOOKIT, hidden dev page only; never blocks the live site)
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+        run: python collector/dev_hookit.py
+
       - name: Privacy check (blocks the commit if a key or personal data appears)
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
@@ -58,6 +65,7 @@ jobs:
             cp -a /tmp/fresh/data/. site/data/
             rsync -a --delete /tmp/fresh/coins/ site/coins/
             git add site/data/latest.json site/data/mcap_history.json site/data/coin_history.json site/coins
+            git add site/data/dev.json site/data/dev_prices.json 2>/dev/null || true
             git diff --cached --quiet && exit 0
             git commit -q -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC"
             git push -q origin HEAD:main && exit 0

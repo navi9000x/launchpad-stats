@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Dev: HOOKIT</title>
+<link rel="icon" href="assets/pfp.jpg">
+<style>
+@font-face{font-family:Inter;font-weight:400;src:url(fonts/Inter-Regular.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:600;src:url(fonts/Inter-SemiBold.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:800;src:url(fonts/Inter-ExtraBold.woff2) format("woff2")}
+:root{color-scheme:dark;--bg:#18181B;--card:#232326;--line:#34343A;--ink:#F4F4F5;--mut:#A1A1AA;--ok:#4ADE80;--warn:#FBBF24;--bad:#F87171;--hk:#E879F9}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:22px 16px 56px}
+h1{font-size:28px;margin:0 0 4px;font-weight:800}
+h2{font-size:18px;margin:0 0 10px}
+.sub,.cap{color:var(--mut)}.cap{font-size:13px}
+.banner{background:#3B2F0B;color:#FDE68A;border-radius:12px;padding:10px 14px;margin:12px 0;font-size:14px}
+.card{background:var(--card);border-radius:16px;padding:18px;margin-top:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.k{font-size:12px;letter-spacing:.08em;color:var(--mut);font-weight:600}.v{font-size:24px;font-weight:800}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--mut);font-weight:600;font-size:12.5px}th:first-child,td:first-child{text-align:left}
+.scroll{overflow-x:auto}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.hk td:first-child{color:var(--hk);font-weight:600}
+a{color:var(--ink)}
+</style>
+</head>
+<body><div class="wrap">
+<h1>Dev: HOOKIT</h1>
+<div class="sub">Hidden test page. Not linked from the site. Numbers here are being verified before HOOKIT goes live.</div>
+<div class="banner" id="status">Loading…</div>
+
+<div class="card"><h2>HOOKIT summary</h2><div class="grid" id="cards"></div>
+<div class="cap" style="margin-top:10px">Revenue = 0.4% of volume: HOOKIT's 1% base fee × (30% protocol + 10% $HKT holders), per hookit.fun/docs. Hook taxes go to creator pots and aren't counted. Volume: HOOKIT's own indexer, priced daily via GeckoTerminal.</div></div>
+
+<div class="card"><h2>Next to the other pads (7-day pace)</h2><div class="scroll"><table id="cmp"></table></div>
+<div class="cap" style="margin-top:8px">Other pads from the live site's latest data. HOOKIT's 7 days may end a day later or earlier than the others.</div></div>
+
+<div class="card"><h2>Daily revenue</h2><div style="height:260px"><canvas id="ch"></canvas></div></div>
+
+<div class="card"><h2>Checks</h2><div id="checks"></div></div>
+
+<div class="card"><h2>Top coins, 24h: HOOKIT indexer vs DexScreener</h2><div class="scroll"><table id="top"></table></div></div>
+
+<div class="card"><h2>Daily data</h2><div class="scroll"><table id="days"></table></div></div>
+
+<div class="card"><h2>Notes and errors</h2><div class="cap" id="notes"></div></div>
+</div>
+<script src="vendor/chart.umd.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const usd = v => v == null ? 'n/a' : v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? '$' + (v / 1e3).toFixed(1) + 'K' : '$' + v.toFixed(0);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+Promise.all([fetch('data/dev.json?t=' + Date.now(), {cache: 'no-store'}).then(r => r.json()),
+             fetch('data/latest.json?t=' + Date.now(), {cache: 'no-store'}).then(r => r.json())]).then(([H, D]) => {
+  const ago = Math.round((Date.now() - Date.parse(H.generatedAt)) / 60000);
+  $('status').textContent = `Updated ${ago} min ago (${new Date(H.generatedAt).toLocaleString()}). ${H.errors.length ? 'Errors: ' + H.errors.join(' | ') : 'No fetch errors.'}`;
+  const mc = (H.mcap || {}).usd;
+  const cards = [['7D REVENUE', usd(H.w7 && H.w7.revenueUsd)], ['7D VOLUME', usd(H.w7 && H.w7.volumeUsd)], ['MARKET CAP', usd(mc) + ' ' + ((H.mcap || {}).source || '')],
+    ['MCAP / YEARLY REV (7D)', H.multiple7 != null ? H.multiple7.toFixed(2) + 'x' : 'n/a'], ['(14D PACE)', H.multiple14 != null ? H.multiple14.toFixed(2) + 'x' : 'n/a'],
+    ['TODAY SO FAR', H.today ? usd(H.today.revenueUsd) : 'n/a'], ['HISTORY FROM', H.daily.length ? H.daily[0].d : 'n/a'], ['TRADES INDEXED', (H.tradesIndexed || 0).toLocaleString()]];
+  $('cards').innerHTML = cards.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('');
+  const rows = D.platforms.map(p => ({name: p.name, rev: p.rev7, mcap: p.mcap, m: p.multiple, win: `${D.window.start} to ${D.window.end}`}));
+  if (H.w7) rows.push({name: 'HOOKIT', rev: H.w7.revenueUsd, mcap: mc, m: H.multiple7, win: `${H.w7.start} to ${H.w7.end}`, hk: true});
+  rows.sort((a, b) => (a.m ?? 1e9) - (b.m ?? 1e9));
+  $('cmp').innerHTML = '<tr><th>Pad</th><th>7d revenue</th><th>Market cap</th><th>Multiple</th><th>Window</th></tr>' +
+    rows.map(r => `<tr class="${r.hk ? 'hk' : ''}"><td>${r.name}</td><td>${usd(r.rev)}</td><td>${usd(r.mcap)}</td><td>${r.m != null ? r.m.toFixed(2) + 'x' : 'n/a'}</td><td>${r.win}</td></tr>`).join('');
+  const last = H.daily.slice(-45);
+  new Chart($('ch'), {type: 'bar', data: {labels: last.map(r => r.d.slice(5)), datasets: [{label: 'HOOKIT revenue', data: last.map(r => r.revenueUsd), backgroundColor: '#E879F9'}]},
+    options: {maintainAspectRatio: false, animation: false, plugins: {legend: {display: false}},
+      scales: {x: {ticks: {color: '#A1A1AA'}, grid: {display: false}}, y: {ticks: {color: '#A1A1AA', callback: v => usd(v)}, grid: {color: '#34343A'}}}}});
+  $('checks').innerHTML = (H.checks || []).map(c => `<div style="margin:6px 0"><b class="${c.status === 'ok' ? 'ok' : c.status === 'warn' ? 'warn' : 'bad'}">${esc(c.status)}</b> ${esc(c.check)}: <span class="cap">${esc(c.detail)}</span></div>`).join('') || 'None';
+  $('top').innerHTML = '<tr><th>Coin</th><th>HOOKIT 24h</th><th>DexScreener 24h</th><th>Diff</th></tr>' + (H.topCoins || []).map(c => {
+    const d = c.dexscreener24hUsd ? (c.volume24hUsd - c.dexscreener24hUsd) / c.dexscreener24hUsd : null;
+    return `<tr><td>${esc(c.symbol)} <span class="cap">${esc(c.address.slice(0, 8))}…</span></td><td>${usd(c.volume24hUsd)}</td><td>${usd(c.dexscreener24hUsd)}</td><td class="${d == null ? '' : Math.abs(d) < 0.15 ? 'ok' : 'warn'}">${d == null ? 'n/a' : (d * 100).toFixed(0) + '%'}</td></tr>`;
+  }).join('');
+  $('days').innerHTML = '<tr><th>Day (UTC)</th><th>Volume</th><th>Revenue</th><th>Trades</th><th>Unpriced</th></tr>' +
+    H.daily.slice().reverse().map(r => `<tr><td>${r.d}</td><td>${usd(r.volumeUsd)}</td><td>${usd(r.revenueUsd)}</td><td>${(r.trades || 0).toLocaleString()}</td><td class="${r.unpriced.length ? 'warn' : ''}">${r.unpriced.length || ''}</td></tr>`).join('');
+  $('notes').innerHTML = [...(H.notes || []), ...(H.errors || [])].map(esc).join('<br>') || 'None';
+}).catch(e => { $('status').textContent = 'Could not load: ' + e.message; });
+</script>
+</body></html>
