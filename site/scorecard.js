@@ -70,8 +70,8 @@ function cards() {
 <div class="row"><span>${dS(end)} revenue</span><b>${short(p.latest)}</b></div>
 <div class="row"><span>Today so far${p.today && p.today.estimate ? ' (est.)' : ''}</span><b title="${esc(p.today ? p.today.how : 'Not reported intraday')}">${p.today ? short(p.today.usd) : 'n/a'}</b></div>
 <div class="row"><span>Multiple w/o $${esc(p.ticker)}${p.tokenShare && !p.tokenShare.exact ? ' (est.)' : ''}</span><b title="${esc(p.tokenShare ? p.tokenShare.how : '')}">${mult(p.multipleEx)}</b></div>
-<div class="row"><span>$${esc(p.ticker)} share of ${p.tokenShare ? esc(p.tokenShare.basis === 'volume' ? 'pad volume' : p.tokenShare.basis === 'fees' ? 'fee income' : 'revenue') : 'trading'}</span><b title="${esc(p.tokenShare ? p.tokenShare.how : 'Not measurable from what this pad publishes')}">${p.tokenShare ? (p.tokenShare.pct * 100).toFixed(1) + '%' : 'n/a'}</b></div>
 <div class="row"><span>Multiple with $${esc(p.ticker)} trading</span><b>${mult(p.multiple)}</b></div>
+<div class="row"><span>$${esc(p.ticker)} share of ${p.tokenShare ? esc(p.tokenShare.basis === 'volume' ? 'pad volume' : p.tokenShare.basis === 'fees' ? 'fee income' : 'revenue') : 'trading'}</span><b title="${esc(p.tokenShare ? p.tokenShare.how : 'Not measurable from what this pad publishes')}">${p.tokenShare ? (p.tokenShare.pct * 100).toFixed(1) + '%' : 'n/a'}</b></div>
 <div class="row"><span>Week over week</span>${chg(p.wow)}</div>
 <div class="row"><span>Price, 7 days</span><b>${pc(p.priceChg && p.priceChg['7d'])}</b></div>
 <div class="row"><span>Supply burned</span><b>${burnTxt(p)}</b></div>

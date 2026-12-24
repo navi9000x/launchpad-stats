@@ -26,6 +26,11 @@
    },
    "tokenShare": {
     "type": "devfile"
+   },
+   "buy": {
+    "url": "https://pump.fun/coin/0xcf010ba185fd6ee6027b141e2c32614d673f8258",
+    "label": "pump.fun",
+    "referral": false
    }
   },
   {
