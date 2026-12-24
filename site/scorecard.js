@@ -60,6 +60,7 @@ function header() {
 
 function cards() {
   const end = D.window.end;
+  $('cards').classList.toggle('by3', D.platforms.length % 3 === 0 && D.platforms.length % 4 !== 0);
   $('cards').innerHTML = D.platforms.map(p => `<div class="card pc" style="--c:${p.color}">
 <div class="hd">${img(p, 44)}<div><div class="nm">${esc(p.name)}</div><div class="tk">$${esc(p.ticker)} · ${esc(p.chain)}</div></div></div>
 <div class="lab">MARKET CAP</div><div class="big">${short(p.mcap)}</div>
