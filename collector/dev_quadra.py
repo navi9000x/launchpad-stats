@@ -487,7 +487,125 @@ def write(path, obj):
     os.replace(tmp, path)
 
 
+SITE = 'https://quadracomputer.xyz/api/launchpad'
+
+
+def mcap_block(out, notes):
+    mc = dx = None
+    try:
+        o = collect.cg(f'/coins/base/contract/{QUADRA}')
+        md = o.get('market_data') or {}
+        mc = {'usd': (md.get('market_cap') or {}).get('usd') or (md.get('fully_diluted_valuation') or {}).get('usd'),
+              'price': (md.get('current_price') or {}).get('usd'), 'source': 'CoinGecko'}
+    except Exception as e:  # noqa: BLE001
+        notes.append(f'coingecko market cap: {str(e)[:100]}')
+    try:
+        pairs = [p for p in collect.get(f'https://api.dexscreener.com/tokens/v1/base/{QUADRA}') or [] if (p.get('baseToken') or {}).get('address', '').lower() == QUADRA]
+        best = max(pairs, key=lambda p: (p.get('liquidity') or {}).get('usd') or 0)
+        dx = {'price': float(best['priceUsd']), 'mcap': best.get('marketCap'), 'fdv': best.get('fdv')}
+    except Exception as e:  # noqa: BLE001
+        notes.append(f'dexscreener market cap: {str(e)[:100]}')
+    if not (mc and mc.get('usd')) and dx and dx.get('mcap'):
+        mc = {'usd': dx['mcap'], 'price': dx['price'], 'source': 'DexScreener'}
+    out['mcap'], out['dexscreener'] = mc, dx
+    if mc and mc.get('usd') and dx and dx.get('mcap'):
+        gap = abs(mc['usd'] - dx['mcap']) / dx['mcap']
+        out['checks'].append({'check': 'Market cap', 'status': 'ok' if gap < 0.1 else 'warn', 'detail': f"{mc['source']} ${mc['usd']:,.0f} vs DexScreener ${dx['mcap']:,.0f} ({gap * 100:.1f}% apart)."})
+    else:
+        out['checks'].append({'check': 'Market cap', 'status': 'warn', 'detail': 'Only one market cap source answered.' if mc and mc.get('usd') else 'No market cap source answered.'})
+
+
+def build_from_site(now):
+    """Quadra's own revenue API (the data behind quadracomputer.xyz/revenue): per-pool daily bars, already in USD
+    at each hour's price. Quadra's share of a fee: 100% on $QUADRA's own pool (40% is burned, 60% kept),
+    20% on any other coin, 15% on a coin a referrer brought."""
+    h = {'x-quadra': '1', 'Accept': 'application/json'}
+    j = collect.get(SITE + '/pools?range=all', headers=h)
+    c = collect.get(SITE + '/coins', headers=h)
+    d24 = collect.get(SITE + '/pools?range=24h', headers=h)
+    if j.get('error') or not j.get('pools'):
+        raise RuntimeError(f"quadra api: {j.get('error') or 'no pools'}")
+    coins = {x['token'].lower(): x for x in c.get('coins') or []}
+    today, errors, notes = now.date(), [], []
+    days = {}
+    for p in j['pools']:
+        t = p['token'].lower()
+        share = 1.0 if t == QUADRA else (SHARE_REFERRED if (coins.get(t) or {}).get('referrer') else SHARE)
+        for b in p.get('bars') or []:
+            d = hk.day(j['start'] + b[0] * j['bar'])
+            r = days.setdefault(d, {'d': d, 'trades': 0, 'volumeUsd': 0.0, 'feesUsd': 0.0, 'revenueUsd': 0.0, 'ownTokenUsd': 0.0, 'unpriced': [], 'estimate': False})
+            r['trades'] += b[1]
+            r['volumeUsd'] += b[4][0]
+            r['feesUsd'] += b[4][1]
+            r['revenueUsd'] += b[4][1] * share
+            if t == QUADRA:
+                r['ownTokenUsd'] += b[4][1]
+            if b[2] and not b[4][0] and p.get('quoteSymbol') not in r['unpriced']:
+                r['unpriced'].append(p.get('quoteSymbol') or '?')
+    daily = [dict(r, **{k: round(r[k], 2) for k in ('volumeUsd', 'feesUsd', 'revenueUsd', 'ownTokenUsd')}) for _, r in sorted(days.items())]
+    out = {'generatedAt': dt.datetime.now(UTC).isoformat(), 'pad': 'quadra', 'name': 'Quadra', 'chain': 'Base', 'errors': errors, 'notes': notes,
+           'source': 'quadracomputer.xyz/api/launchpad (the data behind quadracomputer.xyz/revenue)', 'scanComplete': True, 'coveredFrom': daily[0]['d'] if daily else None,
+           'daily': daily, 'tradesIndexed': sum(r['trades'] for r in daily), 'tokensIndexed': len(j['pools']), 'quoteSources': {},
+           'referredCoins': sum(1 for x in coins.values() if x.get('referrer')), 'checks': []}
+    def win(n):
+        w = window(daily, today, n)
+        rows = [r for r in daily if w['start'] <= r['d'] <= w['end']]
+        w['ownTokenUsd'] = round(sum(r['ownTokenUsd'] for r in rows), 2)
+        w['launchpadOnlyUsd'] = round(w['revenueUsd'] - w['ownTokenUsd'], 2)
+        return w
+    out['w7'], out['w14'], out['w30'] = win(7), win(14), win(30)
+    t = days.get(today.isoformat())
+    out['today'] = {'d': today.isoformat(), 'volumeUsd': round(t['volumeUsd'], 2), 'revenueUsd': round(t['revenueUsd'], 2)} if t else None
+    w = out['w7']
+    out['keepsPct7'] = round(w['revenueUsd'] / w['feesUsd'] * 100, 2) if w['feesUsd'] else None
+    out['ownTokenPct7'] = round(w['ownTokenUsd'] / w['revenueUsd'] * 100, 1) if w['revenueUsd'] else None
+    behind = max(j.get('behind') or 0, c.get('behind') or 0)
+    out['checks'].append({'check': 'Quadra indexer', 'status': 'ok' if behind < 600 and not j.get('unread') else 'warn',
+                          'detail': f"{behind} blocks behind Base, {j.get('unread') or 0} pools unread, {len(j['pools'])} pools, {out['tradesIndexed']:,} trades."})
+    out['checks'].append({'check': 'Revenue mix', 'status': 'info', 'detail': f"Last 7 days: ${w['revenueUsd']:,.0f} to Quadra, of which ${w['ownTokenUsd']:,.0f} ({out['ownTokenPct7']}%) is the fee on trades of $QUADRA itself "
+                          f"and ${w['launchpadOnlyUsd']:,.0f} is its cut of other coins' fees."})
+    mcap_block(out, notes)
+    mc = out['mcap']
+    if mc and mc.get('usd'):
+        out['multiple7'] = round(mc['usd'] / (w['revenueUsd'] * 52), 3) if w['revenueUsd'] else None
+        out['multiple14'] = round(mc['usd'] / (out['w14']['revenueUsd'] * 365 / 14), 3) if out['w14']['revenueUsd'] else None
+        out['multiple7LaunchpadOnly'] = round(mc['usd'] / (w['launchpadOnlyUsd'] * 52), 3) if w['launchpadOnlyUsd'] > 0 else None
+    # top coins, last 24h, against DexScreener's figure for the same pool
+    top = sorted(d24.get('pools') or [], key=lambda p: -((p.get('now') or {}).get('closed') or [0])[0])[:12]
+    dex = {}
+    try:
+        for p in collect.get('https://api.dexscreener.com/tokens/v1/base/' + ','.join(sorted({p['token'] for p in top}))) or []:
+            dex[(p.get('pairAddress') or '').lower()] = p
+    except Exception as e:  # noqa: BLE001
+        notes.append(f'dexscreener top coins: {str(e)[:100]}')
+    rows = []
+    for p in top:
+        x = dex.get(((coins.get(p['token'].lower()) or {}).get('poolId') or '').lower())
+        rows.append({'address': p['token'], 'symbol': p.get('symbol'), 'quote': p.get('quoteSymbol'), 'volume24hUsd': round(p['now']['closed'][0], 2),
+                     'dexscreener24hUsd': ((x or {}).get('volume') or {}).get('h24') if x else None})
+    out['topCoins'] = rows
+    both = [r for r in rows if r['dexscreener24hUsd']]
+    if both:
+        a, b = sum(r['volume24hUsd'] for r in both), sum(r['dexscreener24hUsd'] for r in both)
+        gap = abs(a - b) / b if b else 0
+        out['checks'].append({'check': 'Coin volumes vs DexScreener', 'status': 'ok' if gap < 0.15 else 'warn',
+                              'detail': f'Top {len(both)} coins, last 24h: Quadra ${a:,.0f} vs DexScreener ${b:,.0f} ({gap * 100:.1f}% apart).'})
+    return out
+
+
 def main(budget=int(os.environ.get('QUADRA_BUDGET') or 360)):
+    try:
+        out = build_from_site(dt.datetime.now(UTC))
+        write(OUT, out)
+        print('quadra (site api):', {k: out.get(k) for k in ('w7', 'w14', 'w30', 'today', 'mcap', 'multiple7', 'multiple14', 'multiple7LaunchpadOnly', 'keepsPct7', 'ownTokenPct7')})
+        for c in out['checks']:
+            print('  ', c['status'], c['check'], '-', c['detail'][:260])
+        for r in out['topCoins']:
+            print('  ', r)
+        print('  last days', [(r['d'], r['trades'], r['volumeUsd'], r['feesUsd'], r['revenueUsd']) for r in out['daily'][-9:]])
+        return
+    except Exception as e:  # noqa: BLE001
+        print('quadra site api failed, reading the chain instead:', str(e)[:200])
     errors, notes = [], []
     cache = load_cache()
     rpc = evm.Rpc(RPCS)

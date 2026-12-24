@@ -62,7 +62,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&
 const PADS = [{id: 'hookit', name: 'HOOKIT', file: 'data/dev.json', color: '#E879F9',
     rule: "Revenue = 0.4% of volume: HOOKIT's 1% base fee × (30% protocol + 10% $HKT holders), per hookit.fun/docs. Hook taxes go to creator pots and aren't counted. Volume: HOOKIT's own indexer, priced daily."},
   {id: 'quadra', name: 'Quadra', file: 'data/dev_quadra.json', color: '#38BDF8',
-    rule: "Revenue = Quadra's share of pool fees: 20%, or 15% on coins with an approved referrer (creators keep 80%), per quadracomputer.xyz/docs. Every trade and the exact fee it paid is read from Uniswap v4 on Base. Quadra publishes no revenue figure of its own."}];
+    rule: "Revenue = Quadra's share of every trading fee, from Quadra's own data (quadracomputer.xyz/revenue): 100% of the fee on trades of $QUADRA itself (40% of that is burned), 20% on other coins, 15% on coins a referrer brought. Creators and holders keep the rest."}];
 const j = u => fetch(u + '?t=' + Date.now(), {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null);
 let chart, cur = new URLSearchParams(location.search).get('pad') || 'hookit';
 Promise.all([j('data/latest.json'), ...PADS.map(p => j(p.file))]).then(([D, ...data]) => {
@@ -82,6 +82,7 @@ function render(D) {
   const cards = [['7D REVENUE', usd(H.w7 && H.w7.revenueUsd)], ['7D VOLUME', usd(H.w7 && H.w7.volumeUsd)], ['MARKET CAP', usd(mc) + ' ' + ((H.mcap || {}).source || '')],
     ['MCAP / YEARLY REV (7D)', x(H.multiple7)], ['(14D PACE)', x(H.multiple14)], ['TODAY SO FAR', H.today ? usd(H.today.revenueUsd) : 'n/a'],
     ['HISTORY FROM', H.daily.length ? H.daily[0].d : 'n/a'], ['TRADES', (H.tradesIndexed || 0).toLocaleString()]];
+  if (H.w7 && H.w7.launchpadOnlyUsd != null) cards.push(['7D REV, OTHER COINS ONLY', usd(H.w7.launchpadOnlyUsd)], ['MULTIPLE ON THAT', x(H.multiple7LaunchpadOnly)]);
   if (H.w7 && H.w7.feesUsd != null) cards.push(['7D TOTAL FEES', usd(H.w7.feesUsd)], ['PLATFORM KEEPS', H.keepsPct7 != null ? H.keepsPct7 + '%' : 'n/a'], ['COINS LAUNCHED', (H.tokensIndexed || 0).toLocaleString()]);
   $('cards').innerHTML = cards.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('');
   const rows = D ? D.platforms.map(p => ({name: p.name, rev: p.rev7, mcap: p.mcap, m: p.multiple, win: `${D.window.start} to ${D.window.end}`})) : [];
