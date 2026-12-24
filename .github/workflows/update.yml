@@ -57,6 +57,7 @@ jobs:
         timeout-minutes: 9
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+          BLOCKSCOUT_API_KEY: ${{ secrets.BLOCKSCOUT_API_KEY }}
           PYTHONUNBUFFERED: '1'
         run: python collector/dev_quadra.py
 
@@ -64,6 +65,7 @@ jobs:
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
           ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
+          BLOCKSCOUT_API_KEY: ${{ secrets.BLOCKSCOUT_API_KEY }}
         run: python collector/privacy_check.py
 
       - name: Save data to the repo

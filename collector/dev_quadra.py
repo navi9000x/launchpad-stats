@@ -54,8 +54,13 @@ def token_meta(rpc, cache, addr):
     t = cache['tokens'].get(addr)
     if t:
         return t
+    if addr in KNOWN_DEC:
+        t = cache['tokens'][addr] = {'sym': KNOWN_DEC[addr][0], 'dec': KNOWN_DEC[addr][1]}
+        return t
     dec, sym = 18, addr[:8]
     try:
+        if SCOUT_KEY:
+            raise RuntimeError('keyed route: use the node')
         o = evm.http_json(f'https://base.blockscout.com/api/v2/tokens/{addr}', tries=2)
         t = cache['tokens'][addr] = {'sym': o.get('symbol') or sym, 'dec': int(o['decimals'])}
         return t
@@ -75,7 +80,10 @@ def token_meta(rpc, cache, addr):
     return t
 
 
-SCOUT = 'https://base.blockscout.com/api'
+SCOUT_KEY = os.environ.get('BLOCKSCOUT_API_KEY', '').strip()      # free key from dev.blockscout.com; read from the environment only, never written
+SCOUT = f'https://api.blockscout.com/v2/api?chain_id=8453&apikey={SCOUT_KEY}' if SCOUT_KEY else 'https://base.blockscout.com/api'
+SEP = '&' if '?' in SCOUT else '?'
+KNOWN_DEC = {'0x833589fcd6edb6e08f4c7c32d4f71b54bda02913': ('USDC', 6), '0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca': ('USDbC', 6)}
 SWAP_DAYS = 32                      # trades are read for the last 32 days (enough for 7, 14 and 30-day totals)
 
 
@@ -84,9 +92,9 @@ def scan_explorer(rpc, cache, now_ts, deadline, save=None):
     all launches ever, then each pool's trades for the last 32 days. Each pool keeps its own cursor, so hourly runs
     only ask for what is new. Returns True when every pool was read up to this run's head block."""
     get = evm.http_json
-    head = int(get(f'{SCOUT}?module=block&action=eth_block_number')['result'], 16)
+    head = int(get(f'{SCOUT}{SEP}module=block&action=eth_block_number')['result'], 16)
     if not cache.get('startBlock'):
-        cache['startBlock'] = int(get(f'{SCOUT}?module=block&action=getblocknobytime&timestamp={now_ts - SWAP_DAYS * 86400}&closest=before')['result']['blockNumber'])
+        cache['startBlock'] = int(get(f'{SCOUT}{SEP}module=block&action=getblocknobytime&timestamp={now_ts - SWAP_DAYS * 86400}&closest=before')['result']['blockNumber'])
         cache['from'], cache['fromTs'] = cache['startBlock'], now_ts - SWAP_DAYS * 86400
     start, pending, cur = cache['startBlock'], cache['pending'], cache.setdefault('cur', {})
     t0 = time.time()
@@ -489,7 +497,8 @@ def main(budget=int(os.environ.get('QUADRA_BUDGET') or 360)):
         up_to_date = scan_explorer(rpc, cache, head_ts, rpc.deadline, save=lambda: write(CACHE, cache))
         rpc.deadline = None
     except Exception as e:  # noqa: BLE001
-        errors.append(f'scan: {str(e)[:220]}')
+        msg = str(e)[:220].replace(SCOUT_KEY, '***') if SCOUT_KEY else str(e)[:220]
+        errors.append(f'scan: {msg}' + ('' if SCOUT_KEY else ' (Base has no free keyless log source that answers; add a BLOCKSCOUT_API_KEY secret)'))
     rpc.deadline = None
     out = build(cache, up_to_date and not errors, head_ts, errors, notes)
     out['rpcCalls'], out['rpcFails'] = rpc.calls, rpc.fails

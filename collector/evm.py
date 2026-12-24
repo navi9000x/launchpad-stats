@@ -179,7 +179,7 @@ def blockscout_logs(base, address, topic0, a, b, get=None, max_pages=400, extra=
     for _ in range(max_pages):
         if deadline and time.time() > deadline:
             raise RpcBudget('time budget used up')
-        o = get(f'{base}?module=logs&action=getLogs&address={address}' + (f'&topic0={topic0}' if topic0 else '') + f'{extra}&fromBlock={x}&toBlock={b}')
+        o = get(f'{base}{"&" if "?" in base else "?"}module=logs&action=getLogs&address={address}' + (f'&topic0={topic0}' if topic0 else '') + f'{extra}&fromBlock={x}&toBlock={b}')
         rows = o.get('result') or []
         for r in rows if isinstance(rows, list) else []:
             r['topics'] = [t for t in r.get('topics') or [] if t]      # the explorer pads topics with nulls
