@@ -48,30 +48,116 @@ def gt(path):
     return collect.get(GT + path, headers={'Accept': 'application/json;version=20230302'})
 
 
-def price_history(addr, cache, today):
-    """Daily USD closes for one quote asset on Ink: {YYYY-MM-DD: usd}."""
+STABLE = {'USDC', 'USDT', 'USDG', 'USDT0', 'USD₮0', 'DAI', 'USDE', 'USDS', 'PYUSD', 'FRXUSD', 'USDC.E', 'RLUSD'}
+
+
+def cg_history(cid):
+    """CoinGecko daily closes for a coin id over the last 120 days: {YYYY-MM-DD: usd}."""
+    o = collect.cg(f'/coins/{cid}/market_chart?vs_currency=usd&days=120&interval=daily')
+    out = {}
+    for t, p in o.get('prices') or []:
+        out[day(t / 1000)] = float(p)   # 00:00 UTC point = previous day's close; close enough for daily volume
+    return out
+
+
+def gt_info(addrs):
+    """GeckoTerminal token info (symbol, price, CoinGecko id) for up to 30 Ink tokens."""
+    info = {}
+    for i in range(0, len(addrs), 30):
+        try:
+            d = gt('/networks/ink/tokens/multi/' + ','.join(addrs[i:i + 30])).get('data') or []
+            for t in d:
+                a = t.get('attributes') or {}
+                info[(a.get('address') or '').lower()] = {'symbol': a.get('symbol'), 'price': a.get('price_usd'),
+                                                          'cg': a.get('coingecko_coin_id')}
+        except Exception:  # noqa: BLE001
+            pass
+    return info
+
+
+def gt_closes(look):
+    pools = gt(f'/networks/ink/tokens/{look}/pools?page=1').get('data') or []
+    if not pools:
+        raise RuntimeError('no pools on GeckoTerminal')
+    best = max(pools, key=lambda p: float(p['attributes'].get('reserve_in_usd') or 0))
+    pool = best['attributes']['address']
+    o = gt(f'/networks/ink/pools/{pool}/ohlcv/day?limit=120&currency=usd&token={look}')
+    rows = o['data']['attributes']['ohlcv_list']
+    closes = {day(r[0]): float(r[4]) for r in rows if r and r[4]}
+    if not closes:
+        raise RuntimeError('empty OHLCV')
+    return closes, pool
+
+
+def dex_now(addr):
+    """Current USD price from DexScreener: as a pair's base token, else derived from a pair it quotes."""
+    pairs = collect.get(f'https://api.dexscreener.com/token-pairs/v1/ink/{addr}') or []
+    best, bl = None, -1
+    for p in pairs:
+        liq = (p.get('liquidity') or {}).get('usd') or 0
+        b, q = (p.get('baseToken') or {}), (p.get('quoteToken') or {})
+        px = None
+        if b.get('address', '').lower() == addr and p.get('priceUsd'):
+            px = float(p['priceUsd'])
+        elif q.get('address', '').lower() == addr and p.get('priceUsd') and p.get('priceNative'):
+            pn = float(p['priceNative'])           # base price in quote units
+            px = float(p['priceUsd']) / pn if pn else None
+        if px and liq > bl:
+            best, bl = px, liq
+    return best
+
+
+def price_history(addr, cache, today, info):
+    """Daily USD prices for one quote asset, trying sources in order of reliability.
+    Returns (closes, source, note). Cached per asset for a day."""
     key = addr.lower()
     c = cache.get(key) or {}
     if c.get('fetched') == today and c.get('closes'):
-        return c['closes'], c.get('pool'), None
-    look = WETH if key == ZERO else key
+        return c['closes'], c.get('source'), None
+    meta = info.get(WETH if key == ZERO else key) or {}
+    sym = (meta.get('symbol') or '').upper()
+    tried = []
+    def keep(closes, src):
+        cache[key] = {'fetched': today, 'source': src, 'symbol': sym, 'closes': closes}
+        return closes, src, None
+    # 1. ETH: CoinGecko history
+    if key in (ZERO, WETH) or sym in ('ETH', 'WETH'):
+        try:
+            return keep(cg_history('ethereum'), 'CoinGecko ethereum')
+        except Exception as e:  # noqa: BLE001
+            tried.append(f'coingecko: {e}')
+    # 2. Stablecoins
+    if sym in STABLE:
+        days = {(dt.date.fromisoformat(today) - dt.timedelta(days=i)).isoformat(): 1.0 for i in range(130)}
+        return keep(days, f'stablecoin ({sym}) at $1')
+    # 3. Any token GeckoTerminal maps to a CoinGecko id (BTC, tokenized stocks, majors)
+    if meta.get('cg'):
+        try:
+            return keep(cg_history(meta['cg']), f'CoinGecko {meta["cg"]}')
+        except Exception as e:  # noqa: BLE001
+            tried.append(f'coingecko {meta["cg"]}: {e}')
+    # 4. GeckoTerminal daily candles from its deepest Ink pool
     try:
-        pools = gt(f'/networks/ink/tokens/{look}/pools?page=1').get('data') or []
-        if not pools:
-            raise RuntimeError('no pools on GeckoTerminal')
-        best = max(pools, key=lambda p: float(p['attributes'].get('reserve_in_usd') or 0))
-        pool = best['attributes']['address']
-        o = gt(f'/networks/ink/pools/{pool}/ohlcv/day?limit=120&currency=usd&token={look}')
-        rows = o['data']['attributes']['ohlcv_list']
-        closes = {day(r[0]): float(r[4]) for r in rows if r and r[4]}
-        if not closes:
-            raise RuntimeError('empty OHLCV')
-        cache[key] = {'fetched': today, 'pool': pool, 'closes': closes}
-        return closes, pool, None
+        closes, pool = gt_closes(WETH if key == ZERO else key)
+        return keep(closes, f'GeckoTerminal pool {pool[:10]}')
     except Exception as e:  # noqa: BLE001
-        if c.get('closes'):
-            return c['closes'], c.get('pool'), f'using cached prices ({e})'
-        return {}, None, str(e)
+        tried.append(f'geckoterminal: {e}')
+    # 5. Current price only (DexScreener, then GeckoTerminal's spot), applied to the last 7 days
+    px = None
+    try:
+        px = dex_now(key)
+    except Exception as e:  # noqa: BLE001
+        tried.append(f'dexscreener: {e}')
+    src = 'DexScreener spot price, last 7 days only'
+    if not px and meta.get('price'):
+        px, src = float(meta['price']), 'GeckoTerminal spot price, last 7 days only'
+    if px:
+        days = {(dt.date.fromisoformat(today) - dt.timedelta(days=i)).isoformat(): px for i in range(8)}
+        cache[key] = {'fetched': today, 'source': src, 'symbol': sym, 'closes': days, 'estimate': True}
+        return days, src, None
+    if c.get('closes'):
+        return c['closes'], c.get('source'), 'using cached prices (' + '; '.join(tried) + ')'
+    return {}, None, '; '.join(tried) or 'no source'
 
 
 def px_on(closes, d):
@@ -113,16 +199,19 @@ def main():
         for r in st.get('daily') or []:
             for q in r.get('quotes') or []:
                 quotes.add(q['quote'].lower())
-        prices, pools = {}, {}
+        info = gt_info(sorted(quotes | {WETH}))
+        prices, srcs = {}, {}
         for q in sorted(quotes):
-            closes, pool, err = price_history(q, cache, today)
-            prices[q], pools[q] = closes, pool
+            closes, src, err = price_history(q, cache, today, info)
+            prices[q] = closes
+            srcs[q] = {'symbol': (cache.get(q) or {}).get('symbol') or (info.get(q) or {}).get('symbol'), 'source': src,
+                       'estimate': bool((cache.get(q) or {}).get('estimate'))}
             if err:
                 out['notes'].append(f'price {q}: {err}')
-        out['quotePools'] = pools
+        out['quoteSources'] = srcs
         for r in st.get('daily') or []:
             d = day(r['dayStart'])
-            usd, missing = 0.0, []
+            usd, missing, est = 0.0, [], False
             for q in r.get('quotes') or []:
                 a = q['quote'].lower()
                 amt = int(q.get('volumeQuote') or 0) / 10 ** int(q.get('quoteDecimals') or 18)
@@ -133,8 +222,10 @@ def main():
                         unpriced[a] = unpriced.get(a, 0) + amt
                     continue
                 usd += amt * p
+                if (srcs.get(a) or {}).get('estimate'):
+                    est = True
             daily.append({'d': d, 'trades': r.get('trades'), 'volumeUsd': round(usd, 2),
-                          'revenueUsd': round(usd * REV_SHARE, 2), 'unpriced': missing})
+                          'revenueUsd': round(usd * REV_SHARE, 2), 'unpriced': missing, 'estimate': est})
         out['tradesIndexed'] = st.get('tradesIndexed')
         out['tokensIndexed'] = st.get('tokensIndexed')
     out['daily'] = daily
@@ -185,28 +276,31 @@ def main():
 
     # --- cross-check: HOOKIT's own 24h volume per coin vs DexScreener
     try:
-        toks = collect.get(IDX + '/v1/tokens')
-        toks = toks.get('tokens') if isinstance(toks, dict) else toks
+        L = collect.get('https://www.hookit.fun/api/launches')
+        L = L.get('launches') or L.get('data') or [] if isinstance(L, dict) else L
         rows = []
-        for t in toks or []:
-            v = t.get('volume24hUsd') or t.get('volume24h')
-            addr = (t.get('address') or t.get('token') or '').lower()
-            if addr and isinstance(v, (int, float)):
-                rows.append((float(v), addr, t.get('symbol') or t.get('ticker') or ''))
-        rows.sort(reverse=True)
-        out['topCoins'] = [{'address': a, 'symbol': s, 'volume24hUsd': round(v, 2)} for v, a, s in rows[:8]]
+        for t in L or []:
+            addr = (t.get('contractAddress') or t.get('address') or '').lower()
+            v, qu = t.get('volume24h'), t.get('quoteUsd')
+            try:
+                v = float(v); qu = float(qu) if qu not in (None, '') else None
+            except (TypeError, ValueError):
+                continue
+            if addr and v > 0:
+                rows.append({'address': addr, 'symbol': t.get('ticker') or t.get('symbol') or '', 'volume24h': v, 'quoteUsd': qu,
+                             'quote': (t.get('quoteAddress') or '').lower(), 'volume24hTimesQuoteUsd': round(v * qu, 2) if qu else None})
+        # rank by the USD reading if available, else raw
+        rows.sort(key=lambda r: -(r['volume24hTimesQuoteUsd'] or r['volume24h']))
+        out['topCoins'] = rows[:10]
+        out['launchesSample'] = sorted((L or [{}])[0].keys()) if L else []
         if rows:
-            addrs = ','.join(a for _, a, _ in rows[:5])
-            dp = collect.get(f'https://api.dexscreener.com/tokens/v1/ink/{addrs}') or []
-            for c in out['topCoins'][:5]:
+            dp = collect.get('https://api.dexscreener.com/tokens/v1/ink/' + ','.join(r['address'] for r in rows[:10])) or []
+            for c in out['topCoins']:
                 vs = [float((p.get('volume') or {}).get('h24') or 0) for p in dp
                       if (p.get('baseToken') or {}).get('address', '').lower() == c['address']]
                 c['dexscreener24hUsd'] = round(sum(vs), 2) if vs else None
-        else:
-            out['notes'].append('tokens endpoint: no per-coin USD volume field found; sample keys: '
-                                + ', '.join(sorted((toks or [{}])[0].keys())[:30]) if toks else 'tokens endpoint empty')
     except Exception as e:  # noqa: BLE001
-        out['errors'].append(f'tokens: {e}')
+        out['errors'].append(f'launches: {e}')
 
     with open(OUT, 'w') as f:
         json.dump(out, f, separators=(',', ':'))
