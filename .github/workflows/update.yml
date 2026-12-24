@@ -47,9 +47,17 @@ jobs:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
         run: python collector/dev_hookit.py
 
+      - name: Measure HOOKIT fee flows on-chain (dev only)
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
+        run: python collector/dev_hookit_onchain.py
+
       - name: Privacy check (blocks the commit if a key or personal data appears)
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+          ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
         run: python collector/privacy_check.py
 
       - name: Save data to the repo

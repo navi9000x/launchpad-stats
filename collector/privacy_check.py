@@ -16,7 +16,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP = ('site/vendor/', 'site/fonts/', 'site/assets/logo_')
-SECRET_ENV = ['COINGECKO_API_KEY', 'GITHUB_TOKEN']
+SECRET_ENV = ['COINGECKO_API_KEY', 'GITHUB_TOKEN', 'ALCHEMY_API_KEY']
 PATTERNS = {
     'CoinGecko key': r'CG-[A-Za-z0-9]{16,}',
     'GitHub token': r'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}',

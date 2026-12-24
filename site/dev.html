@@ -41,6 +41,8 @@ a{color:var(--ink)}
 
 <div class="card"><h2>Daily revenue</h2><div style="height:260px"><canvas id="ch"></canvas></div></div>
 
+<div class="card"><h2>On-chain fee flows (Alchemy, last 7 days)</h2><div class="scroll"><table id="oc"></table></div><div class="cap" id="ocnote" style="margin-top:8px"></div></div>
+
 <div class="card"><h2>Checks</h2><div id="checks"></div></div>
 
 <div class="card"><h2>Top coins, 24h: HOOKIT indexer vs DexScreener</h2><div class="scroll"><table id="top"></table></div></div>
@@ -83,6 +85,12 @@ Promise.all([fetch('data/dev.json?t=' + Date.now(), {cache: 'no-store'}).then(r 
     `<tr><td>${esc(q.symbol || '?')} <span class="cap">${esc(a.slice(0, 8))}…</span></td><td class="${q.source ? (q.estimate ? 'warn' : '') : 'bad'}">${esc(q.source || 'no price')}</td></tr>`).join('');
   $('days').innerHTML = '<tr><th>Day (UTC)</th><th>Volume</th><th>Revenue</th><th>Trades</th><th>Unpriced</th></tr>' +
     H.daily.slice().reverse().map(r => `<tr><td>${r.d}</td><td>${usd(r.volumeUsd)}</td><td>${usd(r.revenueUsd)}</td><td>${(r.trades || 0).toLocaleString()}</td><td class="${r.unpriced.length ? 'warn' : ''}">${r.unpriced.length || ''}${r.estimate ? ' est.' : ''}</td></tr>`).join('');
+  const O = H.onchain;
+  if (O && O.recipients) {
+    $('oc').innerHTML = '<tr><th>Recipient</th><th>Inflow (USD)</th><th>% of volume</th><th>Transfers</th><th>Top assets</th></tr>' + Object.entries(O.recipients).map(([k, r]) =>
+      `<tr><td>${esc(k)}</td><td>${usd(r.usd)}</td><td>${O.impliedPctOfVolume[k] != null ? O.impliedPctOfVolume[k].toFixed(3) + '%' : 'n/a'}</td><td>${r.transfers}</td><td class="cap">${r.byAsset.slice(0, 3).map(a => esc(a.symbol || a.asset.slice(0, 8)) + ' ' + usd(a.usd) + (a.unpriced ? ' (+' + a.unpriced.toFixed(2) + ' unpriced)' : '')).join(', ')}</td></tr>`).join('');
+    $('ocnote').textContent = `Window ${O.window.start} to ${O.window.end}. Volume in the same days: ${usd(O.modelVolumeUsd)}. Model: protocol 0.30%, holders 0.10%, creators 0.60%. ${(O.errors || []).join(' | ')}`;
+  } else { $('oc').innerHTML = '<tr><td>Not measured yet</td></tr>'; }
   $('notes').innerHTML = [...(H.notes || []), ...(H.errors || [])].map(esc).join('<br>') || 'None';
 }).catch(e => { $('status').textContent = 'Could not load: ' + e.message; });
 </script>
