@@ -161,7 +161,7 @@ function gDaily(D) {
   const f = money;
   const hdr = P.map((p, i) => (i ? '<div style="width:2px;height:44px;background:#3A2E25"></div>' : '') +
     `<div style="display:flex;align-items:center;gap:14px">${img(p, 52, 12)}<div style="font-size:34px;font-weight:800;letter-spacing:.02em;color:${p.color}">${esc(p.name.toUpperCase())}</div></div>`).join('');
-  const PT = partial(D), NG = PT ? 9 : 8, nP = P.length;
+  const PT = partial(D), NG = PT ? 9 : 8, nP = P.length, many = nP > 4;   // many: tighter layout so 5 or 6 pads fit
   const Wd = 1150, H = 236, Lp = 58, T = 12, B = 30;
   const pw = Wd - Lp - 10, ph = H - T - B, gw = pw / NG, gap = nP > 4 ? 3 : 4, bw = Math.min(gw * 0.2, (gw * 0.78 - (nP - 1) * gap) / nP);
   const top = Math.max(...P.flatMap(p => p.window), ...(PT ? P.map(p => PT.val(p) || 0) : []));
@@ -185,22 +185,22 @@ function gDaily(D) {
   if (PT) svg.push(`<line x1="${(Lp + 8 * gw).toFixed(1)}" x2="${(Lp + 8 * gw).toFixed(1)}" y1="${T}" y2="${Y(0).toFixed(1)}" stroke="#4A4D57" stroke-dasharray="4 4"/>`);
   svg.push(`<line x1="${(Lp + gw).toFixed(1)}" x2="${(Lp + gw).toFixed(1)}" y1="${T}" y2="${Y(0).toFixed(1)}" stroke="#4A4D57" stroke-dasharray="4 4"/><text x="${(Lp + gw - 8).toFixed(1)}" y="${T + 12}" text-anchor="end" font-size="13" fill="#B8ADA3" font-family="Inter">Last 7 days &#8594;</text></svg>`);
   const legend = P.map(p => `<div style="display:flex;align-items:center;gap:8px"><div style="width:16px;height:16px;border-radius:4px;background:${p.color}"></div><span style="color:#E4E4E7">${esc(p.name)}</span><span style="font-weight:700">${f(p.rev7)}</span></div>`).join('');
-  const chart = `<div style="${CARD}border-radius:18px;padding:16px 20px 10px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;gap:28px;font-size:17px">${legend}</div>${svg.join('')}</div>`;
-  const cols = `grid-template-columns:1.1fr repeat(${nP},minmax(0,1fr))`;
-  const th = `<div style="display:grid;${cols};padding:8px 18px;font-size:14px;font-weight:700;letter-spacing:.08em;color:#B8ADA3;border-bottom:1px solid #3A2E25"><div>DAY</div>` +
+  const chart = `<div style="${CARD}border-radius:18px;padding:16px 20px 10px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;gap:${many ? 14 : 28}px;font-size:${many ? 14.5 : 17}px;white-space:nowrap">${legend}</div>${svg.join('')}</div>`;
+  const cols = `grid-template-columns:${many ? 1.9 : 1.1}fr repeat(${nP},minmax(0,1fr))`;
+  const th = `<div style="display:grid;${cols};padding:${many ? 6 : 8}px 18px;font-size:${many ? 12.5 : 14}px;font-weight:700;letter-spacing:.08em;color:#B8ADA3;border-bottom:1px solid #3A2E25"><div>DAY</div>` +
     P.map(p => `<div style="display:flex;align-items:center;justify-content:flex-end;gap:8px">${img(p, 20, 5)}<span style="color:${p.color}">${esc(p.name.toUpperCase())}</span></div>`).join('') + '</div>';
   let rows = '';
-  const rp = PT ? 7 : 9;   // tighter rows when the extra "so far" row is shown
+  const rp = many ? (PT ? 4 : 6) : PT ? 7 : 9;   // tighter rows when the extra "so far" row is shown, or with many pads
   for (let d = 0; d < 8; d++) {
     const b = d % 2 ? 'background:rgba(255,255,255,.03);' : '';
     rows += `<div style="display:grid;${cols};padding:${rp}px 18px;font-size:17px;${b}"><div style="color:#E4E4E7">${dShort(days[d])}</div>` + P.map(p => `<div style="text-align:right">${f(p.window[d])}</div>`).join('') + '</div>';
   }
-  if (PT) rows += `<div style="display:grid;${cols};padding:${rp}px 18px;font-size:17px;color:#B8ADA3;font-style:italic"><div>${dShort(PT.date)} so far <span style="font-size:13px">(${PT.hours} of 24h)</span></div>` +
+  if (PT) rows += `<div style="display:grid;${cols};padding:${rp}px 18px;font-size:17px;color:#B8ADA3;font-style:italic"><div style="white-space:nowrap">${dShort(PT.date)} so far <span style="font-size:13px">(${PT.hours} of 24h)</span></div>` +
     P.map(p => `<div style="text-align:right">${PT.val(p) == null ? 'n/a' : f(PT.val(p)) + (PT.est(p) ? '*' : '')}</div>`).join('') + '</div>';
-  rows += `<div style="display:grid;${cols};padding:${rp}px 18px;margin-top:4px;font-size:19px;font-weight:800;border-top:1px solid #3A3D46;border-bottom:1px solid #3A3D46"><div>Last 7 days <span style="font-weight:500;color:#B8ADA3;font-size:15px">(${rangeDM(W.start, W.end).replace(/(\d+) to (\d+) (\w+)/, '$3 $1 to $2')})</span></div>` + P.map(p => `<div style="text-align:right">${f(p.rev7)}</div>`).join('') + '</div>';
-  rows += `<div style="display:grid;${cols};padding:8px 18px;font-size:17px"><div style="color:#B8ADA3">Market cap</div>` + P.map(p => `<div style="text-align:right;font-weight:600">${fM(p.mcap)}</div>`).join('') + '</div>';
+  rows += `<div style="display:grid;${cols};padding:${rp}px 18px;margin-top:4px;font-size:${many ? 17 : 19}px;font-weight:800;border-top:1px solid #3A3D46;border-bottom:1px solid #3A3D46"><div style="white-space:nowrap">Last 7 days <span style="font-weight:500;color:#B8ADA3;font-size:15px">(${rangeDM(W.start, W.end).replace(/(\d+) to (\d+) (\w+)/, '$3 $1 to $2')})</span></div>` + P.map(p => `<div style="text-align:right">${f(p.rev7)}</div>`).join('') + '</div>';
+  rows += `<div style="display:grid;${cols};padding:${many ? 5 : 8}px 18px;font-size:17px"><div style="color:#B8ADA3">Market cap</div>` + P.map(p => `<div style="text-align:right;font-weight:600">${fM(p.mcap)}</div>`).join('') + '</div>';
   const table = `<div style="${CARD}border-radius:18px;padding:6px 0 8px;flex:1 1 auto">${th}${rows}</div>`;
-  let cards = P.map(p => `<div style="${CARD}border-radius:18px;position:relative;flex:1 1 0;border-color:${p.color}88;box-shadow:0 0 18px ${p.color}22;display:flex;align-items:center;gap:16px;padding:0 20px">${img(p, 58, 14)}<div style="display:flex;flex-direction:column;gap:3px"><div style="font-size:16px;font-weight:800;letter-spacing:.06em;color:${p.color}">${esc(p.name.toUpperCase())}</div><div style="font-size:12.5px;font-weight:600;letter-spacing:.1em;color:#B8ADA3;margin-top:-2px">FEE REVENUE, LAST 7 DAYS</div><div style="font-size:33px;font-weight:800;line-height:1.05">${f(p.rev7)}</div><div style="font-size:14px;color:#B8ADA3">Market cap <span style="color:#E4E4E7;font-weight:600">${fM(p.mcap)}</span></div><div style="font-size:14px;color:#B8ADA3">${dShort(W.end)}: <span style="color:#E4E4E7;font-weight:600">${f(p.latest)}</span>${p.id === FOCUS && p.latestIsRecord ? ', record day' : ''}</div></div><div style="margin-left:auto;flex:none;width:116px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:12px 6px;border-radius:14px;background:${p.color}1A;border:1px solid ${p.color}66"><div style="font-size:38px;font-weight:800;line-height:1;color:#FFFFFF">${mult(p)}</div><div style="font-size:11px;font-weight:600;letter-spacing:.06em;color:#C4C4CC;text-align:center;line-height:1.3">MCAP TO<br>ANNUALIZED<br>REVENUE</div></div></div>`).join('');
+  let cards = P.map(p => `<div style="${CARD}border-radius:18px;position:relative;flex:1 1 0;border-color:${p.color}88;box-shadow:0 0 18px ${p.color}22;display:flex;align-items:center;gap:${many ? 12 : 16}px;padding:0 ${many ? 14 : 20}px">${img(p, many ? 40 : 58, many ? 10 : 14)}<div style="display:flex;flex-direction:column;gap:3px"><div style="font-size:16px;font-weight:800;letter-spacing:.06em;color:${p.color}">${esc(p.name.toUpperCase())}</div>${many ? '' : '<div style="font-size:12.5px;font-weight:600;letter-spacing:.1em;color:#B8ADA3;margin-top:-2px">FEE REVENUE, LAST 7 DAYS</div>'}<div style="font-size:${many ? 25 : 33}px;font-weight:800;line-height:1.05">${f(p.rev7)}</div><div style="font-size:${many ? 13 : 14}px;color:#B8ADA3">Market cap <span style="color:#E4E4E7;font-weight:600">${fM(p.mcap)}</span>${many ? ` · ${dShort(W.end)} <span style="color:#E4E4E7;font-weight:600">${f(p.latest)}</span>` : ''}</div>${many ? '' : `<div style="font-size:14px;color:#B8ADA3">${dShort(W.end)}: <span style="color:#E4E4E7;font-weight:600">${f(p.latest)}</span>${p.id === FOCUS && p.latestIsRecord ? ', record day' : ''}</div>`}</div><div style="margin-left:auto;flex:none;width:${many ? 104 : 116}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:${many ? 5 : 12}px 6px;border-radius:14px;background:${p.color}1A;border:1px solid ${p.color}66"><div style="font-size:${many ? 27 : 38}px;font-weight:800;line-height:1;color:#FFFFFF">${mult(p)}</div><div style="font-size:${many ? 9.5 : 11}px;font-weight:600;letter-spacing:.06em;color:#C4C4CC;text-align:center;line-height:1.25">${EXM ? (many ? 'MCAP / YEARLY REV<br>W/O OWN TOKEN' : 'MCAP TO<br>YEARLY REV,<br>W/O OWN TOKEN') : 'MCAP TO<br>ANNUALIZED<br>REVENUE'}</div></div></div>`).join('');
   // pie
   let a = -Math.PI / 2; const cx = 62, cy = 62, Rr = 58;
   const paths = P.map(p => {
@@ -211,7 +211,7 @@ function gDaily(D) {
     a = b; return s;
   }).join('');
   const leg = P.map(p => `<div style="display:flex;align-items:center;gap:6px;font-size:13px"><div style="width:10px;height:10px;border-radius:3px;flex:none;background:${p.color}"></div><span style="color:#D4D4D8">${esc(p.name)}</span><span style="font-weight:700;margin-left:auto">${pct(p.revShare)}</span></div>`).join('');
-  cards += `<div style="${CARD}border-radius:18px;flex:1.15 1 0;display:flex;align-items:center;gap:18px;padding:0 20px"><svg viewBox="0 0 124 124" role="img" aria-label="Share of total fee revenue" style="width:124px;height:124px;flex:none">${paths}</svg><div style="display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0"><div style="font-size:12.5px;font-weight:600;letter-spacing:.1em;color:#B8ADA3">TOTAL FEE REVENUE, ${nP === 2 ? 'BOTH' : 'ALL ' + nP}</div><div style="font-size:14px;color:#B8ADA3">${range(W.start, W.end)}</div><div style="font-size:30px;font-weight:800;line-height:1.05">${f(R)}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:2px;margin-top:4px">${leg}</div></div></div>`;
+  if (!many) cards += `<div style="${CARD}border-radius:18px;flex:1.15 1 0;display:flex;align-items:center;gap:18px;padding:0 20px"><svg viewBox="0 0 124 124" role="img" aria-label="Share of total fee revenue" style="width:124px;height:124px;flex:none">${paths}</svg><div style="display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0"><div style="font-size:12.5px;font-weight:600;letter-spacing:.1em;color:#B8ADA3">TOTAL FEE REVENUE, ${nP === 2 ? 'BOTH' : 'ALL ' + nP}</div><div style="font-size:14px;color:#B8ADA3">${range(W.start, W.end)}</div><div style="font-size:30px;font-weight:800;line-height:1.05">${f(R)}</div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;row-gap:2px;margin-top:4px">${leg}</div></div></div>`;
   const yr = parts(W.end).y;
   const pt = PT ? ` ${dShort(PT.date)} so far covers ${PT.hours} of 24 hours (UTC)${P.some(p => PT.val(p) != null && PT.est(p)) ? '; * = estimate' : ''}${P.some(p => PT.val(p) == null) ? '; n/a = not reported intraday' : ''}, not counted in totals.` : '';
   const ft = `Fee revenue = the platform's own share of trading fees, before buybacks and burns, counted when fees are claimed; annualized = last 7 days x 52. Sources: ${srcText(P)} Market caps: CoinGecko circulating, ${mcapTime}.${pt}`;
@@ -219,7 +219,7 @@ function gDaily(D) {
 <div style="display:flex;flex-direction:column;align-items:center;gap:6px"><div style="font-size:15px;font-weight:700;letter-spacing:.22em;color:#D4D4D8">LAUNCHPAD FEE REVENUE, LAST 7 DAYS</div><div style="display:flex;align-items:center;gap:${nP > 4 ? 18 : 28}px">${hdr}</div><div style="font-size:17px;color:#B8ADA3">Daily fee revenue, ${rangeDM(W.context, W.end)} ${yr} (UTC). Totals cover the last 7 days, ${rangeDM(W.start, W.end)}.${PT ? ` ${dShort(PT.date)} is partial.` : ''}</div></div>
 <div style="display:grid;grid-template-columns:minmax(0,1fr) 470px;gap:18px;flex:1 1 auto;min-height:0">
 <div style="display:flex;flex-direction:column;gap:14px;min-width:0">${chart}${table}</div>
-<div style="display:flex;flex-direction:column;gap:12px">${cards}</div></div>
+<div style="display:flex;flex-direction:column;gap:${many ? 8 : 12}px">${cards}</div></div>
 ${foot(ft, 12.5)}</div>`;
 }
 
@@ -273,8 +273,9 @@ function gEtchy(D) {
     const wc = w == null ? '#B8ADA3' : lead ? (w >= 0 ? '#FFB257' : '#FF7A7A') : (w >= 0 ? '#4ADE80' : '#FF7A7A');
     const st = lead ? 'background:linear-gradient(90deg,rgba(247,147,26,.28),rgba(247,147,26,.06));border:1px solid rgba(247,147,26,.7);border-radius:14px;box-shadow:0 0 22px rgba(247,147,26,.22)' : 'border-bottom:1px solid #3A2E25';
     const nc = lead ? '#FFFFFF' : '#E8E0D8';
-    return `<div style="display:grid;${cols};align-items:center;padding:11px 16px;${st}">
-<div style="display:flex;align-items:center;gap:12px">${img(r, 32, 8)}<div style="font-size:21px;font-weight:${lead ? 800 : 600};color:${nc}">${esc(r.name)}</div></div>
+    const many = P.length > 4;
+    return `<div style="display:grid;${cols};align-items:center;padding:${many ? 4 : 11}px 16px;${st}">
+<div style="display:flex;align-items:center;gap:12px">${img(r, many ? 26 : 32, 8)}<div style="font-size:${many ? 18 : 21}px;font-weight:${lead ? 800 : 600};color:${nc}">${esc(r.name)}</div></div>
 <div style="font-size:16px;color:#B8ADA3">${esc(r.chain)}</div>
 <div style="text-align:right;font-size:22px;font-weight:700;color:${nc}">${money(r.rev7)}</div>
 <div style="text-align:right;font-size:18px;font-weight:700;color:${wc}">${w == null ? 'n/a' : signPct(w)}</div>
