@@ -1,162 +1,149 @@
 #!/usr/bin/env python3
-"""Dev-only: measure HOOKIT's fee flows on-chain (Ink) with Alchemy, to check the 0.4% revenue model.
+"""Dev-only: check HOOKIT's revenue model against what its contracts actually booked on-chain (Ink).
 
-Reads every transfer INTO HOOKIT's fee contracts over the last 7 complete UTC days
-(alchemy_getAssetTransfers: native ETH incl. internal calls, plus ERC-20s), prices them with the
-same daily prices dev_hookit.py uses, and adds the result to site/data/dev.json under "onchain".
+HOOKIT's hooks report every fee they route to the protocol by calling ProtocolRevenueDistributor, which emits
+  Notified(currency, amount)          the protocol's share of trading fees
+  BuybackNotified(currency, amount)   extra amounts routed to the $HKT buyback
+This script sums those events for the last 7 complete UTC days, prices them with the daily prices
+dev_hookit.py already saved, and compares the result with the model (protocol = 0.30% of volume).
 
-Recipients (addresses from hookit.fun/docs):
-  ProtocolRevenueDistributor  - protocol's 30% of the 1% base fee (expected 0.3% of volume)
-  HktBuybackBurner            - $HKT buyback-and-burn executor
-  HolderAirdropVaultV3        - $HKT holders' 10% (paid as the launched token)
-  FeeEscrowV3                 - creators' 60% (expected 0.6% of volume; sanity check of the split)
-  HKT creator wallet          - creator share of $HKT's own pool (platform token)
-
-The Alchemy key is read from ALCHEMY_API_KEY and never printed or written: errors are scrubbed.
+Sources, in order: Ink's public RPC nodes, then the Blockscout explorer API. No key is needed.
+Result goes to site/data/dev.json under "onchain".
 """
-import json, os, sys, time, datetime as dt, urllib.request
+import json, os, time, datetime as dt
+import collect
+import evm
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEV = os.path.join(ROOT, 'site', 'data', 'dev.json')
 PRICES = os.path.join(ROOT, 'site', 'data', 'dev_prices.json')
-KEY = os.environ.get('ALCHEMY_API_KEY', '').strip()
-URL = f'https://ink-mainnet.g.alchemy.com/v2/{KEY}'
-UTC = dt.timezone.utc
+RPCS = ['https://rpc-gel.inkonchain.com', 'https://rpc-qnd.inkonchain.com', 'https://ink.drpc.org']
+SCOUT = 'https://explorer.inkonchain.com/api'
+DIST = '0xaf9AA3268aa4fCc2a71cE82a24cf717b9E8746E0'
 ZERO = '0x0000000000000000000000000000000000000000'
 WETH = '0x4200000000000000000000000000000000000006'
-RECIPIENTS = {
-    'protocolDistributor': '0xaf9AA3268aa4fCc2a71cE82a24cf717b9E8746E0',
-    'hktBuybackBurner': '0xdc0ee353f7e3c13f4f100ddf902c1Ec82C165e83',
-    'holderAirdropVault': '0xa340403173Fd30b204F1AE6f649A626a09830C0c',
-    'creatorFeeEscrow': '0xC099bD7D9Cb55A41A04bfD232394895694318fc0',
-    'hktCreator': '0x93A00F2977E82ff72B487820E50ECf5c7A99e855',
-}
-INTERNAL = {a.lower() for a in RECIPIENTS.values()}
-
-
-def scrub(s):
-    s = str(s)
-    return s.replace(KEY, '***') if KEY else s
-
-
-def rpc(method, params):
-    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}).encode()
-    last = None
-    for i in range(4):
-        try:
-            req = urllib.request.Request(URL, data=body, headers={'Content-Type': 'application/json'})
-            with urllib.request.urlopen(req, timeout=60) as r:
-                o = json.loads(r.read().decode())
-            if 'error' in o:
-                raise RuntimeError(o['error'].get('message', 'rpc error'))
-            return o['result']
-        except Exception as e:  # noqa: BLE001
-            last = e
-            time.sleep(2 * (i + 1))
-    raise RuntimeError(scrub(f'{method}: {last}'))
-
-
-def transfers(to, from_block, cats):
-    out, page = [], None
-    for _ in range(60):
-        p = {'fromBlock': hex(from_block), 'toBlock': 'latest', 'toAddress': to, 'category': cats,
-             'withMetadata': True, 'excludeZeroValue': True, 'maxCount': '0x3e8'}
-        if page:
-            p['pageKey'] = page
-        r = rpc('alchemy_getAssetTransfers', [p])
-        out += r.get('transfers') or []
-        page = r.get('pageKey')
-        if not page:
-            break
-    return out
+T_NOTIFIED = evm.topic('Notified(address,uint256)')
+T_BUYBACK = evm.topic('BuybackNotified(address,uint256)')
+BLOCK_TIME = 1
+MODEL_PROTOCOL_PCT = 0.30
+UTC = dt.timezone.utc
 
 
 def px(closes, d):
     t = dt.date.fromisoformat(d)
-    for i in range(0, 8):
+    for i in range(8):
         k = (t - dt.timedelta(days=i)).isoformat()
         if k in closes:
             return closes[k]
     return None
 
 
+def measure(rpc, dev, prices, now, budget=330):
+    today = now.date()
+    start, end = today - dt.timedelta(days=7), today - dt.timedelta(days=1)
+    res = {'window': {'start': start.isoformat(), 'end': end.isoformat()}, 'errors': [], 'modelProtocolPct': MODEL_PROTOCOL_PCT}
+    t0 = int(dt.datetime.combine(start, dt.time(), UTC).timestamp())
+    t1 = int(dt.datetime.combine(today, dt.time(), UTC).timestamp())
+    logs, source = None, None
+    try:
+        head, head_ts = rpc.head()
+        a = evm.block_at(t0, head, head_ts, BLOCK_TIME) - 120
+        b = min(head, evm.block_at(t1, head, head_ts, BLOCK_TIME) + 120)
+        # anchor check: block time really is constant
+        drift = abs(rpc.block_ts(a) - evm.ts_of(a, head, head_ts, BLOCK_TIME))
+        if drift > 600:
+            raise RuntimeError(f'block time drifted {drift}s; not trusting block ranges')
+        logs, done = rpc.logs({'address': DIST, 'topics': [[T_NOTIFIED, T_BUYBACK]]}, a, b, chunk=20000, deadline=time.time() + budget)
+        if done < b:
+            raise RuntimeError(f'ran out of time at block {done} of {b}')
+        ts = lambda l: int(l['blockTimestamp'], 16) if l.get('blockTimestamp') else evm.ts_of(int(l['blockNumber'], 16), head, head_ts, BLOCK_TIME)
+        source = 'Ink RPC ' + rpc.urls[0].split('/')[2]
+    except Exception as e:  # noqa: BLE001
+        res['errors'].append(f'rpc: {str(e)[:200]}')
+        logs = None
+    if logs is None:
+        try:
+            first = int(collect.get(f'{SCOUT}?module=block&action=getblocknobytime&timestamp={t0}&closest=before')['result']['blockNumber'])
+            last = int(collect.get(f'{SCOUT}?module=block&action=getblocknobytime&timestamp={t1}&closest=after')['result']['blockNumber'])
+            logs = []
+            for t in (T_NOTIFIED, T_BUYBACK):
+                logs += evm.blockscout_logs(SCOUT, DIST, t, first, last, collect.get)
+            ts = lambda l: int(l['timeStamp'], 16)
+            source = 'Blockscout explorer.inkonchain.com'
+        except Exception as e:  # noqa: BLE001
+            res['errors'].append(f'blockscout: {str(e)[:200]}')
+            return res
+    res['source'], res['events'] = source, len(logs)
+    dec = {ZERO: 18}
+    cur, days = {}, {}
+    for l in logs:
+        t = ts(l)
+        if not (t0 <= t < t1):
+            continue
+        d = dt.datetime.fromtimestamp(t, UTC).date().isoformat()
+        c = evm.addr_of(l['topics'][1])
+        if c not in dec:
+            try:
+                dec[c] = int(rpc.call('eth_call', [{'to': c, 'data': '0x313ce567'}, 'latest']), 16)
+            except Exception:  # noqa: BLE001
+                dec[c] = (prices.get(c) or {}).get('decimals') or 18
+        units = evm.u256(l['data'], 0) / 10 ** dec[c]
+        kind = 'protocol' if l['topics'][0] == T_NOTIFIED else 'buyback'
+        closes = (prices.get(c) or prices.get(WETH if c == ZERO else c) or {}).get('closes') or {}
+        p = px(closes, d)
+        row = cur.setdefault(c, {'symbol': (prices.get(c) or {}).get('symbol') or ('ETH' if c == ZERO else c[:8]),
+                                 'protocolUnits': 0.0, 'buybackUsd': 0.0, 'protocolUsd': 0.0, 'unpricedUnits': 0.0, 'events': 0})
+        row['events'] += 1
+        dd = days.setdefault(d, {'protocolUsd': 0.0, 'buybackUsd': 0.0, 'events': 0})
+        dd['events'] += 1
+        if kind == 'protocol':
+            row['protocolUnits'] += units
+        if p is None:
+            row['unpricedUnits'] += units
+        else:
+            row[kind + 'Usd'] += units * p
+            dd[kind + 'Usd'] += units * p
+    vol = {r['d']: r['volumeUsd'] for r in dev.get('daily') or []}
+    by_day = []
+    for i in range(7):
+        d = (start + dt.timedelta(days=i)).isoformat()
+        x = days.get(d, {'protocolUsd': 0.0, 'buybackUsd': 0.0, 'events': 0})
+        v = vol.get(d) or 0
+        by_day.append({'d': d, 'protocolUsd': round(x['protocolUsd'], 2), 'buybackUsd': round(x['buybackUsd'], 2), 'events': x['events'],
+                       'volumeUsd': round(v, 2), 'protocolPct': round(x['protocolUsd'] / v * 100, 4) if v else None})
+    tv = sum(r['volumeUsd'] for r in by_day)
+    tp = sum(r['protocolUsd'] for r in by_day)
+    tb = sum(r['buybackUsd'] for r in by_day)
+    res.update({'byDay': by_day, 'volumeUsd': round(tv, 2), 'protocolUsd': round(tp, 2), 'buybackUsd': round(tb, 2),
+                'protocolPct': round(tp / tv * 100, 4) if tv else None,
+                'modelProtocolUsd': round(tv * MODEL_PROTOCOL_PCT / 100, 2),
+                'byCurrency': sorted(({'currency': k, **{a: (round(b, 6) if isinstance(b, float) else b) for a, b in v.items()}} for k, v in cur.items()),
+                                     key=lambda r: -(r['protocolUsd'] + r['buybackUsd']))[:15]})
+    return res
+
+
 def main():
-    if not KEY:
-        print('onchain: no ALCHEMY_API_KEY, skipped')
-        return
     dev = json.load(open(DEV))
     prices = json.load(open(PRICES)) if os.path.exists(PRICES) else {}
-    now = dt.datetime.now(UTC)
-    today = now.date()
-    start = today - dt.timedelta(days=7)          # 7 complete days: start .. today-1
-    res = {'window': {'start': start.isoformat(), 'end': (today - dt.timedelta(days=1)).isoformat()}, 'recipients': {}, 'errors': []}
-    try:
-        head = int(rpc('eth_blockNumber', []), 16)
-        hb = rpc('eth_getBlockByNumber', [hex(head), False])
-        # Ink makes ~1 block/s; step back far enough, then filter by timestamp
-        span = int((now - dt.datetime.combine(start, dt.time(), UTC)).total_seconds() * 1.15) + 3600
-        from_block = max(head - span, 0)
-        res['blocks'] = {'from': from_block, 'head': head, 'headTime': int(hb['timestamp'], 16)}
-    except Exception as e:  # noqa: BLE001
-        res['errors'].append(scrub(e))
-        dev['onchain'] = res
-        json.dump(dev, open(DEV, 'w'), separators=(',', ':'))
-        print('onchain: failed at block lookup')
-        return
-    for name, addr in RECIPIENTS.items():
-        rows = None
-        for cats in (['external', 'internal', 'erc20'], ['external', 'erc20']):
-            try:
-                rows = transfers(addr, from_block, cats)
-                res.setdefault('categories', {})[name] = cats
-                break
-            except Exception as e:  # noqa: BLE001
-                res['errors'].append(scrub(f'{name} {cats}: {e}'))
-        if rows is None:
-            continue
-        agg, n, skipped_internal = {}, 0, 0
-        for t in rows:
-            ts = (t.get('metadata') or {}).get('blockTimestamp') or ''
-            d = ts[:10]
-            if not (res['window']['start'] <= d <= res['window']['end']):
-                continue
-            if (t.get('from') or '').lower() in INTERNAL:
-                skipped_internal += 1          # moves between HOOKIT's own fee contracts: don't double count
-                continue
-            asset = ((t.get('rawContract') or {}).get('address') or ZERO).lower()
-            if t.get('category') in ('external', 'internal'):
-                asset = ZERO
-            v = float(t.get('value') or 0)
-            a = agg.setdefault(asset, {'symbol': t.get('asset'), 'units': 0.0, 'usd': 0.0, 'unpriced': 0.0, 'count': 0})
-            a['units'] += v
-            a['count'] += 1
-            c = (prices.get(asset) or prices.get(WETH if asset == ZERO else asset) or {}).get('closes') or {}
-            p = px(c, d)
-            if p is None:
-                a['unpriced'] += v
-            else:
-                a['usd'] += v * p
-            n += 1
-        res['recipients'][name] = {'address': addr, 'transfers': n, 'skippedInternal': skipped_internal,
-                                   'usd': round(sum(a['usd'] for a in agg.values()), 2),
-                                   'byAsset': sorted(({'asset': k, **{x: (round(y, 6) if isinstance(y, float) else y) for x, y in a.items()}}
-                                                      for k, a in agg.items()), key=lambda r: -r['usd'])[:12]}
-    # compare with the fee model, same 7 days
-    days = {r['d']: r for r in dev.get('daily') or []}
-    vol = sum(days[d]['volumeUsd'] for d in days if res['window']['start'] <= d <= res['window']['end'])
-    res['modelVolumeUsd'] = round(vol, 2)
-    R = res['recipients']
-    def rate(k):
-        return round(R[k]['usd'] / vol * 100, 4) if vol and k in R else None
-    res['impliedPctOfVolume'] = {k: rate(k) for k in R}
+    rpc = evm.Rpc(RPCS)
+    res = measure(rpc, dev, prices, dt.datetime.now(UTC))
+    res['rpcCalls'], res['rpcFails'] = rpc.calls, rpc.fails
     dev['onchain'] = res
-    if vol and 'protocolDistributor' in R and 'creatorFeeEscrow' in R:
-        dev.setdefault('checks', []).append({'check': 'On-chain fee flows', 'status': 'info',
-            'detail': f"Last 7 days on-chain: protocol distributor ${R['protocolDistributor']['usd']:,.0f} ({rate('protocolDistributor')}% of volume, model 0.30%), "
-                      f"creator escrow ${R['creatorFeeEscrow']['usd']:,.0f} ({rate('creatorFeeEscrow')}%, model 0.60%), "
-                      f"buyback burner ${R.get('hktBuybackBurner', {}).get('usd', 0):,.0f}, HKT creator ${R.get('hktCreator', {}).get('usd', 0):,.0f}."})
+    dev['checks'] = [c for c in dev.get('checks') or [] if c.get('check') != 'On-chain protocol fees']
+    if res.get('protocolPct') is not None:
+        gap = res['protocolUsd'] / res['modelProtocolUsd'] - 1 if res['modelProtocolUsd'] else 0
+        dev['checks'].append({'check': 'On-chain protocol fees', 'status': 'ok' if abs(gap) <= 0.15 else 'warn',
+            'detail': f"Contracts booked ${res['protocolUsd']:,.0f} to the protocol over {res['window']['start']} to {res['window']['end']} "
+                      f"({res['protocolPct']:.3f}% of volume; the model expects {MODEL_PROTOCOL_PCT:.2f}%, ${res['modelProtocolUsd']:,.0f}). "
+                      f"Difference {gap * 100:+.1f}%. Extra routed to buyback: ${res['buybackUsd']:,.0f}. Source: {res['source']}."})
+    else:
+        dev['checks'].append({'check': 'On-chain protocol fees', 'status': 'warn', 'detail': 'Could not be measured this run: ' + ' | '.join(res['errors'])[:300]})
     json.dump(dev, open(DEV, 'w'), separators=(',', ':'))
-    print('onchain:', json.dumps({k: (v['usd'], v['transfers']) for k, v in R.items()}), 'vol', round(vol), 'errors', len(res['errors']))
+    print('onchain:', {k: res.get(k) for k in ('source', 'events', 'volumeUsd', 'protocolUsd', 'buybackUsd', 'protocolPct', 'errors')}, 'calls', rpc.calls)
+    for r in res.get('byDay') or []:
+        print('  ', r)
+    for r in (res.get('byCurrency') or [])[:8]:
+        print('  ', r)
 
 
 if __name__ == '__main__':

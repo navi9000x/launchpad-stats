@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""Dev-only: Quadra (Base) launchpad volume, fees and revenue, computed from the chain.
+
+Quadra publishes no revenue figure and has no stats API, so this reads Base directly:
+  1. Launches: events from Quadra's LaunchFactory contracts (v1, v2, v3, holder factory) give each coin and its pool id.
+  2. Pool keys: Uniswap v4 PoolManager `Initialize` events give each pool's two currencies.
+  3. Trades: PoolManager `Swap` events for those pools. Each one carries the exact fee charged (in millionths),
+     so the 50% -> 1%/3% anti-sniper opening fee is counted as it was really charged.
+Revenue = Quadra's share of pool fees: 20%, or 15% on coins with a recorded referrer (the creator always gets 80%).
+Source for the split: quadracomputer.xyz/llms.txt and /docs.
+
+The scan is incremental: site/data/dev_quadra_cache.json remembers the last block read, so hourly runs only read new blocks.
+The first runs backfill history in pieces (each run stops after its time budget and the next one carries on).
+Output: site/data/dev_quadra.json. Never touches latest.json. No key is needed.
+"""
+import json, os, sys, time, datetime as dt
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import collect
+import evm
+import dev_hookit as hk     # cg_history(), STABLE, gt(), day()
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, 'site', 'data', 'dev_quadra.json')
+CACHE = os.path.join(ROOT, 'site', 'data', 'dev_quadra_cache.json')
+RPCS = ['https://base-rpc.publicnode.com', 'https://base.gateway.tenderly.co', 'https://mainnet.base.org', 'https://base.drpc.org']
+PM = '0x498581ff718922c3f8e6a244956af099b2652b2b'
+QUADRA = '0xb200000000000000000000bdb78b7b145fb15d7f'
+ZERO = '0x0000000000000000000000000000000000000000'
+FACTORIES = {'0x006da367654a487bb277fe25ff54f0fe0f741377': 'v3', '0xef1f427bb57e0ecd7bb8051ce8bc7aab709a0c03': 'v2',
+             '0xcdb2ec1c487fbcb6b4af25ccd86aff8120fab8a5': 'v1', '0x9d5ff9895b4436b44ec46630d754d809570b916f': 'holder'}
+T_LAUNCHED = evm.topic('Launched(address,address,bytes32,uint256,uint256)')
+T_REFERRED = evm.topic('Referred(address,address)')
+T_INIT = evm.topic('Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)')
+T_SWAP = evm.topic('Swap(bytes32,address,int128,int128,uint160,uint128,int24,uint24)')
+BLOCK_TIME = 2
+START_DAY = '2026-10-15'            # a week before the first Quadra hook went live (DefiLlama: Oct 22, 2026)
+CHUNK = 45000
+ID_BATCH = 150
+SHARE, SHARE_REFERRED = 0.20, 0.15
+UTC = dt.timezone.utc
+V = 2
+
+
+def load_cache():
+    c = hk.load(CACHE, {})
+    if c.get('v') != V:
+        c = {'v': V, 'scannedTo': None, 'pools': {}, 'days': {}, 'poolDays': {}, 'poolHours': {}, 'tokens': {}, 'prices': {}, 'diag': {}}
+    return c
+
+
+def token_meta(rpc, cache, addr):
+    if addr == ZERO:
+        return {'sym': 'ETH', 'dec': 18}
+    t = cache['tokens'].get(addr)
+    if t:
+        return t
+    dec, sym = 18, addr[:8]
+    try:
+        dec = int(rpc.call('eth_call', [{'to': addr, 'data': '0x313ce567'}, 'latest']), 16)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        raw = rpc.call('eth_call', [{'to': addr, 'data': '0x95d89b41'}, 'latest'])
+        n = evm.u256(raw, 1)
+        sym = bytes.fromhex(raw[2 + 128:2 + 128 + 2 * n]).decode('utf-8', 'replace') or sym
+    except Exception:  # noqa: BLE001
+        pass
+    t = cache['tokens'][addr] = {'sym': sym, 'dec': dec}
+    return t
+
+
+def scan(rpc, cache, head, head_ts, deadline):
+    """Read new blocks chunk by chunk. A chunk is committed to the cache only when all three reads for it succeeded."""
+    pools, diag = cache['pools'], cache['diag']
+    start_ts = int(dt.datetime.combine(dt.date.fromisoformat(START_DAY), dt.time(), UTC).timestamp())
+    x = (cache['scannedTo'] + 1) if cache['scannedTo'] else evm.block_at(start_ts, head, head_ts, BLOCK_TIME)
+    safe = head - 5
+    cutoff_hour = int(head_ts // 3600) - 30
+    while x <= safe and time.time() < deadline:
+        y = min(safe, x + CHUNK - 1)
+        # 1. launches and referrals
+        flogs, _ = rpc.logs({'address': list(FACTORIES)}, x, y, chunk=CHUNK)
+        new, referred = {}, set()
+        for l in flogs:
+            tp, ver = l['topics'], FACTORIES.get(l['address'].lower(), '?')
+            if tp[0] == T_REFERRED and len(tp) >= 3:
+                referred.add(evm.addr_of(tp[1]))
+            elif len(tp) == 4 and (tp[0] == T_LAUNCHED or (ver != 'v3' and int(tp[3], 16) and evm.addr_of(tp[1]).startswith('0xb2'))):
+                new[tp[3].lower()] = {'t': evm.addr_of(tp[1]), 'f': ver, 'b': int(l['blockNumber'], 16)}
+            else:
+                k = ver + ':' + tp[0][:10]
+                diag.setdefault('otherFactoryEvents', {})[k] = diag.get('otherFactoryEvents', {}).get(k, 0) + 1
+        # 2. pool keys for the new pools
+        if new:
+            ids = list(new)
+            for i in range(0, len(ids), ID_BATCH):
+                ilogs, _ = rpc.logs({'address': PM, 'topics': [T_INIT, ids[i:i + ID_BATCH]]}, x, y, chunk=CHUNK)
+                for l in ilogs:
+                    p = new.get(l['topics'][1].lower())
+                    if not p:
+                        continue
+                    c0, c1 = evm.addr_of(l['topics'][2]), evm.addr_of(l['topics'][3])
+                    if p['t'] in (c0, c1):
+                        p['q'] = c1 if p['t'] == c0 else c0
+                        p['s'] = 0 if p['t'] == c0 else 1          # which side the launched coin is on
+            for pid, p in new.items():
+                if 'q' in p:
+                    token_meta(rpc, cache, p['q'])
+                    pools[pid] = p
+                else:
+                    diag['launchesWithoutPoolKey'] = diag.get('launchesWithoutPoolKey', 0) + 1
+        for pid, p in pools.items():
+            if p['t'] in referred:
+                p['r'] = 1
+        # 3. swaps in every known pool
+        ids = [pid for pid, p in pools.items() if p['b'] <= y]
+        agg_days, agg_pd, agg_ph = {}, {}, {}
+        for i in range(0, len(ids), ID_BATCH):
+            slogs, _ = rpc.logs({'address': PM, 'topics': [T_SWAP, ids[i:i + ID_BATCH]]}, x, y, chunk=CHUNK)
+            for l in slogs:
+                pid = l['topics'][1].lower()
+                p = pools[pid]
+                ts = int(l['blockTimestamp'], 16) if l.get('blockTimestamp') else evm.ts_of(int(l['blockNumber'], 16), head, head_ts, BLOCK_TIME)
+                d = hk.day(ts)
+                qa = evm.i256(l['data'], 1 if p['s'] == 0 else 0)          # quote-side amount; negative = trader paid it in (a buy)
+                fee = min(evm.u256(l['data'], 5), 999999) / 1e6
+                units = abs(qa) / 10 ** token_meta(rpc, cache, p['q'])['dec']
+                fee_units = units * fee if qa < 0 else units * fee / (1 - fee)
+                a = agg_days.setdefault(d, {}).setdefault(p['q'], [0.0, 0.0, 0.0, 0])
+                a[0] += units
+                a[1] += fee_units
+                a[2] += fee_units * (SHARE_REFERRED if p.get('r') else SHARE)
+                a[3] += 1
+                agg_pd.setdefault(d, {})[pid] = agg_pd.get(d, {}).get(pid, 0.0) + units
+                h = int(ts // 3600)
+                if h >= cutoff_hour:
+                    agg_ph.setdefault(str(h), {})[pid] = agg_ph.get(str(h), {}).get(pid, 0.0) + units
+        # commit the chunk
+        for d, qs in agg_days.items():
+            for q, a in qs.items():
+                b = cache['days'].setdefault(d, {}).setdefault(q, [0.0, 0.0, 0.0, 0])
+                for i in range(4):
+                    b[i] += a[i]
+        for src, dst in ((agg_pd, cache['poolDays']), (agg_ph, cache['poolHours'])):
+            for k, m in src.items():
+                t = dst.setdefault(k, {})
+                for pid, u in m.items():
+                    t[pid] = t.get(pid, 0.0) + u
+        cache['scannedTo'] = y
+        x = y + 1
+    # keep the per-pool detail small: 9 days and 30 hours
+    keep_from = (dt.datetime.fromtimestamp(head_ts, UTC).date() - dt.timedelta(days=9)).isoformat()
+    cache['poolDays'] = {d: m for d, m in cache['poolDays'].items() if d >= keep_from}
+    cache['poolHours'] = {h: m for h, m in cache['poolHours'].items() if int(h) >= cutoff_hour}
+    return cache['scannedTo'] is not None and cache['scannedTo'] >= safe
+
+
+def price_history(addr, cache, today, sym):
+    """Daily USD closes for a quote asset on Base: (closes, source, estimate, note). Cached per asset per day."""
+    c = cache['prices'].get(addr) or {}
+    if c.get('fetched') == today and c.get('closes'):
+        return c['closes'], c.get('source'), bool(c.get('estimate')), None
+    tried = []
+    def keep(closes, src, est=False):
+        cache['prices'][addr] = {'fetched': today, 'source': src, 'closes': closes, 'estimate': est}
+        return closes, src, est, None
+    if addr == ZERO or sym.upper() in ('ETH', 'WETH'):
+        try:
+            return keep(hk.cg_history('ethereum'), 'CoinGecko ethereum')
+        except Exception as e:  # noqa: BLE001
+            tried.append(f'coingecko: {e}')
+    elif sym.upper() in hk.STABLE or sym.upper() == 'USDBC':
+        return keep({(dt.date.fromisoformat(today) - dt.timedelta(days=i)).isoformat(): 1.0 for i in range(130)}, f'stablecoin ({sym}) at $1')
+    else:
+        try:
+            o = collect.cg(f'/coins/base/contract/{addr}/market_chart?vs_currency=usd&days=120&interval=daily')
+            closes = {hk.day(t / 1000): float(p) for t, p in o.get('prices') or []}
+            if closes:
+                return keep(closes, 'CoinGecko (by contract)')
+            tried.append('coingecko: empty')
+        except Exception as e:  # noqa: BLE001
+            tried.append(f'coingecko: {str(e)[:80]}')
+        try:
+            pl = hk.gt(f'/networks/base/tokens/{addr}/pools?page=1').get('data') or []
+            best = max(pl, key=lambda p: float(p['attributes'].get('reserve_in_usd') or 0))['attributes']['address']
+            rows = hk.gt(f'/networks/base/pools/{best}/ohlcv/day?limit=120&currency=usd&token={addr}')['data']['attributes']['ohlcv_list']
+            closes = {hk.day(r[0]): float(r[4]) for r in rows if r and r[4]}
+            if closes:
+                return keep(closes, f'GeckoTerminal pool {best[:10]}')
+            tried.append('geckoterminal: empty')
+        except Exception as e:  # noqa: BLE001
+            tried.append(f'geckoterminal: {str(e)[:80]}')
+        try:
+            pairs = collect.get(f'https://api.dexscreener.com/tokens/v1/base/{addr}') or []
+            own = [p for p in pairs if (p.get('baseToken') or {}).get('address', '').lower() == addr and p.get('priceUsd')]
+            if own:
+                px = float(max(own, key=lambda p: (p.get('liquidity') or {}).get('usd') or 0)['priceUsd'])
+                return keep({(dt.date.fromisoformat(today) - dt.timedelta(days=i)).isoformat(): px for i in range(8)},
+                            'DexScreener spot price, last 7 days only', True)
+            tried.append('dexscreener: no pair')
+        except Exception as e:  # noqa: BLE001
+            tried.append(f'dexscreener: {str(e)[:80]}')
+    if c.get('closes'):
+        return c['closes'], c.get('source'), bool(c.get('estimate')), 'using cached prices (' + '; '.join(tried) + ')'
+    return {}, None, False, '; '.join(tried) or 'no source'
+
+
+def px_on(closes, d):
+    t = dt.date.fromisoformat(d)
+    for i in range(8):
+        k = (t - dt.timedelta(days=i)).isoformat()
+        if k in closes:
+            return closes[k]
+    return None
+
+
+def window(daily, today, n):
+    a, b = (today - dt.timedelta(days=n)).isoformat(), (today - dt.timedelta(days=1)).isoformat()
+    rows = [r for r in daily if a <= r['d'] <= b]
+    return {'start': a, 'end': b, 'volumeUsd': round(sum(r['volumeUsd'] for r in rows), 2), 'feesUsd': round(sum(r['feesUsd'] for r in rows), 2),
+            'revenueUsd': round(sum(r['revenueUsd'] for r in rows), 2)}
+
+
+def build(cache, complete, head_ts, errors, notes):
+    now = dt.datetime.fromtimestamp(head_ts, UTC)
+    today = now.date()
+    tk = lambda a: {'sym': 'ETH', 'dec': 18} if a == ZERO else cache['tokens'].get(a, {'sym': a[:8], 'dec': 18})
+    quotes = sorted({q for m in cache['days'].values() for q in m}, key=lambda q: -sum(m[q][3] for m in cache['days'].values() if q in m))
+    closes, sources = {}, {}
+    for q in quotes[:60]:
+        c, src, est, note = price_history(q, cache, today.isoformat(), tk(q)['sym'])
+        closes[q] = c
+        sources[q] = {'symbol': tk(q)['sym'], 'source': src, 'estimate': est}
+        if note:
+            notes.append(f'price {tk(q)["sym"]}: {note}')
+    daily = []
+    for d in sorted(cache['days']):
+        vol = fees = rev = 0.0
+        trades, unpriced, est = 0, [], False
+        for q, (u, fu, pu, n) in cache['days'][d].items():
+            trades += n
+            p = px_on(closes.get(q) or {}, d)
+            if p is None:
+                unpriced.append(tk(q)['sym'])
+                continue
+            est = est or sources.get(q, {}).get('estimate', False)
+            vol += u * p
+            fees += fu * p
+            rev += pu * p
+        daily.append({'d': d, 'trades': trades, 'volumeUsd': round(vol, 2), 'feesUsd': round(fees, 2), 'revenueUsd': round(rev, 2),
+                      'unpriced': sorted(set(unpriced)), 'estimate': est})
+    out = {'generatedAt': dt.datetime.now(UTC).isoformat(), 'pad': 'quadra', 'name': 'Quadra', 'chain': 'Base', 'errors': errors, 'notes': notes,
+           'scanComplete': complete, 'scannedTo': cache['scannedTo'], 'quoteSources': sources, 'daily': daily,
+           'tradesIndexed': sum(r['trades'] for r in daily), 'tokensIndexed': len(cache['pools']),
+           'launchesByFactory': {v: sum(1 for p in cache['pools'].values() if p['f'] == v) for v in sorted(set(FACTORIES.values()))},
+           'referredCoins': sum(1 for p in cache['pools'].values() if p.get('r')), 'diag': cache['diag'],
+           'revenueRule': 'Quadra keeps 20% of each pool\'s trading fee (15% when the coin has an approved referrer). Fee per trade is read from the Swap event.'}
+    checks = out['checks'] = []
+    if complete:
+        out['w7'], out['w14'], out['w30'] = (window(daily, today, n) for n in (7, 14, 30))
+        t = next((r for r in daily if r['d'] == today.isoformat()), None)
+        out['today'] = {'d': today.isoformat(), 'volumeUsd': t['volumeUsd'], 'revenueUsd': t['revenueUsd']} if t else None
+        w = out['w7']
+        out['keepsPct7'] = round(w['revenueUsd'] / w['feesUsd'] * 100, 2) if w['feesUsd'] else None
+        out['feePctOfVolume7'] = round(w['feesUsd'] / w['volumeUsd'] * 100, 3) if w['volumeUsd'] else None
+        checks.append({'check': 'Chain scan', 'status': 'ok', 'detail': f"Read through block {cache['scannedTo']:,} ({len(cache['pools'])} pools, {out['tradesIndexed']:,} trades since {daily[0]['d'] if daily else START_DAY})."})
+    else:
+        checks.append({'check': 'Chain scan', 'status': 'warn', 'detail': f"History is still loading (read to block {cache['scannedTo']}). Totals are hidden until it catches up; each hourly run reads more."})
+    recent = {d for d in cache['days'] if d >= (today - dt.timedelta(days=7)).isoformat()}
+    bad = sorted({s for r in daily if r['d'] in recent for s in r['unpriced']})
+    checks.append({'check': 'Unpriced quote assets', 'status': 'warn' if bad else 'ok',
+                   'detail': ('No price in the last 7 days for: ' + ', '.join(bad)) if bad else 'Every quote asset traded in the last 7 days has a price.'})
+    # market cap: CoinGecko, cross-checked with DexScreener
+    mc = dx = None
+    try:
+        o = collect.cg(f'/coins/base/contract/{QUADRA}')
+        md = o.get('market_data') or {}
+        mc = {'usd': (md.get('market_cap') or {}).get('usd') or (md.get('fully_diluted_valuation') or {}).get('usd'),
+              'price': (md.get('current_price') or {}).get('usd'), 'source': 'CoinGecko', 'id': o.get('id')}
+    except Exception as e:  # noqa: BLE001
+        notes.append(f'coingecko market cap: {str(e)[:100]}')
+    try:
+        pairs = [p for p in collect.get(f'https://api.dexscreener.com/tokens/v1/base/{QUADRA}') or [] if (p.get('baseToken') or {}).get('address', '').lower() == QUADRA]
+        best = max(pairs, key=lambda p: (p.get('liquidity') or {}).get('usd') or 0)
+        dx = {'price': float(best['priceUsd']), 'mcap': best.get('marketCap'), 'fdv': best.get('fdv')}
+    except Exception as e:  # noqa: BLE001
+        notes.append(f'dexscreener market cap: {str(e)[:100]}')
+    if not (mc and mc.get('usd')) and dx and dx.get('mcap'):
+        mc = {'usd': dx['mcap'], 'price': dx['price'], 'source': 'DexScreener'}
+    out['mcap'], out['dexscreener'] = mc, dx
+    if mc and mc.get('usd') and dx and dx.get('mcap'):
+        gap = abs(mc['usd'] - dx['mcap']) / dx['mcap']
+        checks.append({'check': 'Market cap', 'status': 'ok' if gap < 0.1 else 'warn', 'detail': f"{mc['source']} ${mc['usd']:,.0f} vs DexScreener ${dx['mcap']:,.0f} ({gap * 100:.1f}% apart)."})
+    elif not (mc and mc.get('usd')):
+        checks.append({'check': 'Market cap', 'status': 'warn', 'detail': 'No market cap source answered.'})
+    if complete and mc and mc.get('usd'):
+        out['multiple7'] = round(mc['usd'] / (out['w7']['revenueUsd'] * 52), 3) if out['w7']['revenueUsd'] else None
+        out['multiple14'] = round(mc['usd'] / (out['w14']['revenueUsd'] * 365 / 14), 3) if out['w14']['revenueUsd'] else None
+    # top coins: last 24 hours from the scan, against DexScreener's own 24h figure for the same pool
+    if complete:
+        hnow = int(head_ts // 3600)
+        vol24 = {}
+        for h, m in cache['poolHours'].items():
+            if int(h) > hnow - 24:
+                for pid, u in m.items():
+                    p = cache['pools'][pid]
+                    px = px_on(closes.get(p['q']) or {}, today.isoformat())
+                    if px:
+                        vol24[pid] = vol24.get(pid, 0.0) + u * px
+        top = sorted(vol24.items(), key=lambda kv: -kv[1])[:12]
+        dex = {}
+        try:
+            addrs = sorted({cache['pools'][pid]['t'] for pid, _ in top})
+            for i in range(0, len(addrs), 30):
+                for p in collect.get('https://api.dexscreener.com/tokens/v1/base/' + ','.join(addrs[i:i + 30])) or []:
+                    dex[(p.get('pairAddress') or '').lower()] = p
+        except Exception as e:  # noqa: BLE001
+            notes.append(f'dexscreener top coins: {str(e)[:100]}')
+        rows = []
+        for pid, v in top:
+            p, x = cache['pools'][pid], dex.get(pid)
+            rows.append({'address': p['t'], 'pool': pid, 'symbol': ((x or {}).get('baseToken') or {}).get('symbol') or p['t'][:8], 'quote': tk(p['q'])['sym'],
+                         'volume24hUsd': round(v, 2), 'dexscreener24hUsd': ((x or {}).get('volume') or {}).get('h24') if x else None})
+        out['topCoins'] = rows
+        both = [r for r in rows if r['dexscreener24hUsd']]
+        if both:
+            a, b = sum(r['volume24hUsd'] for r in both), sum(r['dexscreener24hUsd'] for r in both)
+            gap = abs(a - b) / b if b else 0
+            checks.append({'check': 'Coin volumes vs DexScreener', 'status': 'ok' if gap < 0.15 else 'warn',
+                           'detail': f'Top {len(both)} coins, last ~24h: chain scan ${a:,.0f} vs DexScreener ${b:,.0f} ({gap * 100:.1f}% apart). The scan counts whole hours, so a few percent is normal.'})
+    other = cache['diag'].get('otherFactoryEvents') or {}
+    if cache['diag'].get('launchesWithoutPoolKey'):
+        checks.append({'check': 'Launches without a pool', 'status': 'warn', 'detail': f"{cache['diag']['launchesWithoutPoolKey']} factory events could not be matched to a pool and are not counted."})
+    checks.append({'check': 'Fee split', 'status': 'info', 'detail': f"{out['referredCoins']} of {len(cache['pools'])} coins have a referrer (Quadra keeps 15% there, 20% elsewhere). "
+                   f"Older v1/v2 and holder-factory coins are assumed to use the same 20%. Other factory events seen: {len(other)} kinds."})
+    return out
+
+
+def main(budget=400):
+    errors, notes = [], []
+    cache = load_cache()
+    rpc = evm.Rpc(RPCS)
+    complete, head_ts = False, int(time.time())
+    try:
+        head, head_ts = rpc.head()
+        drift = abs(rpc.block_ts(head - 100000) - evm.ts_of(head - 100000, head, head_ts, BLOCK_TIME))
+        if drift > 120:
+            raise RuntimeError(f'Base block time drifted {drift}s')
+        complete = scan(rpc, cache, head, head_ts, time.time() + budget)
+    except Exception as e:  # noqa: BLE001
+        errors.append(f'scan: {str(e)[:220]}')
+    out = build(cache, complete and not errors, head_ts, errors, notes)
+    out['rpcCalls'], out['rpcFails'] = rpc.calls, rpc.fails
+    for path, obj in ((CACHE, cache), (OUT, out)):
+        tmp = path + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump(obj, f, separators=(',', ':'))
+        os.replace(tmp, path)
+    print('quadra:', {k: out.get(k) for k in ('scanComplete', 'scannedTo', 'tokensIndexed', 'tradesIndexed', 'launchesByFactory', 'w7', 'w14', 'mcap', 'multiple7', 'keepsPct7', 'feePctOfVolume7', 'errors')},
+          'calls', rpc.calls, 'fails', rpc.fails)
+    print('  diag', cache['diag'], '| cache bytes', os.path.getsize(CACHE))
+    for c in out['checks']:
+        print('  ', c['status'], c['check'], '-', c['detail'][:260])
+    for r in (out.get('topCoins') or [])[:12]:
+        print('  ', r)
+    print('  sources', {v['symbol']: v['source'] for v in out['quoteSources'].values()})
+    print('  last days', [(r['d'], r['trades'], r['volumeUsd'], r['feesUsd'], r['revenueUsd']) for r in out['daily'][-9:]])
+
+
+if __name__ == '__main__':
+    main()
