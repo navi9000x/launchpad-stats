@@ -403,9 +403,14 @@ collect._cache['stonk_daily'] = ('ok', [{'date': _W[0], 'platformPairExcludedUsd
 assert collect.token_share(_P('stonkfun'), {'rev7': 100.0}, {}, _W) is None                     # a day missing: no figure
 import datetime as _dt, os as _os, json as _json
 _T = lambda d: int(_dt.datetime.fromisoformat(d + 'T00:00:00+00:00').timestamp())
-collect._cache['pons'] = ('ok', [{'timestamp': _T(_W[0]), 'volumeUsd': 600.0, 'revenueUsd': 1}, {'timestamp': _T(_W[1]), 'volumeUsd': 400.0, 'revenueUsd': 1}])
-_tsr = collect.token_share(_P('pons'), {'rev7': 100.0}, {'coins': [{'platform': True, 'v7': 50.0}]}, _W); assert _tsr['pct'] == .05 and _tsr['basis'] == 'volume'
-assert collect.token_share(_P('pons'), {'rev7': 100.0}, {'coins': [{'platform': True, 'v7': None}]}, _W) is None
+_days = [{'timestamp': 1000 + k * 86400, 'volumeUsd': 100.0} for k in range(30)]
+_PP = dict(_P('pons'), contract={'address': '0xAbC'})
+collect._cache['pons_analytics'] = ('ok', {'series': _days, 'leaders': {'last30d': [{'address': '0xabc', 'usd': 1950.0}, {'address': '0xdef', 'usd': 5.0}]}})
+_tsr = collect.token_share(_PP, {'rev7': 100.0}, {}, _W); assert _tsr['pct'] == .65 and _tsr['basis'] == 'volume' and '30 days' in _tsr['how']
+collect._cache['pons_analytics'] = ('ok', {'series': _days[:29], 'leaders': {'last30d': [{'address': '0xabc', 'usd': 1950.0}]}})
+assert collect.token_share(_PP, {'rev7': 100.0}, {}, _W) is None                              # fewer than 30 days: no figure
+collect._cache['pons_analytics'] = ('ok', {'series': _days, 'leaders': {'last30d': [{'address': '0xdef', 'usd': 5.0}]}})
+assert collect.token_share(_PP, {'rev7': 100.0}, {}, _W) is None                              # token not on the leaderboard: no figure
 _f = _os.path.join(collect.ROOT, 'site', 'data', 'dev_test.json')
 _json.dump({'daily': [{'d': _W[0], 'ownTokenUsd': 30.0}, {'d': _W[1], 'ownTokenUsd': 46.0}]}, open(_f, 'w'))
 _tsr = collect.token_share(_P('devfile'), {'rev7': 100.0}, {}, _W); assert _tsr['pct'] == .76 and _tsr['exact'] is True and _tsr['basis'] == 'revenue'
@@ -415,7 +420,7 @@ _json.dump({'daily': [{'d': _W[0], 'ownTokenVolUsd': 200.0, 'volumeUsd': 1000.0}
 assert collect.token_share(_P('devfile'), {'rev7': 100.0}, {}, _W) is None                      # a day not covered: no figure
 _os.remove(_f)
 assert collect.token_share({'ticker': 'T'}, {'rev7': 1.0}, {}, _W) is None
-collect._cache.pop('stonk_daily', None); collect._cache.pop('pons', None)
+collect._cache.pop('stonk_daily', None); collect._cache.pop('pons_analytics', None)
 print('PASS: platform token share')
 
 # optional pads: one with no data is left out and the run still succeeds; with data it is included

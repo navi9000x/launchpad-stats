@@ -759,12 +759,17 @@ def token_share(p, x, top, win):
             return None
         return ok(row['share7'], 'volume', False, f"{tick} was {row['share7']:.1%} of the pad's trading volume over the last 7 days ({top.get('source')}). Revenue is assumed to follow volume.")
     if t == 'pons':
-        row = next((c for c in top.get('coins') or [] if c.get('platform')), None)
-        vol = {day_of_ts(r['timestamp']): float(r.get('volumeUsd') or 0) for r in pons_raw()}
-        if not row or row.get('v7') is None or any(not vol.get(d) for d in win):
+        # PONS's own leaderboard counts every pool the token trades in. (Its launches list counts one pool
+        # and understated $PONS about 15x, so it is not used.) The leaderboard is a 30-day figure, so the
+        # pad total is the same 30 finished days.
+        a = cached('pons_analytics', lambda: get('https://ponsfamily.com/api/analytics'))
+        me = p['contract']['address'].lower()
+        row = next((r for r in (a.get('leaders') or {}).get('last30d') or [] if (r.get('address') or '').lower() == me), None)
+        days = sorted(a.get('series') or [], key=lambda r: r['timestamp'])[-30:]
+        pad30 = sum(float(r.get('volumeUsd') or 0) for r in days)
+        if not row or len(days) < 30 or not pad30:
             return None
-        pad7 = sum(vol[d] for d in win)
-        return ok(row['v7'] / pad7, 'volume', False, f"{tick} traded ${row['v7']:,.0f} over the last 7 days against ${pad7:,.0f} of pad volume in the window (ponsfamily.com). Revenue is assumed to follow volume.")
+        return ok(float(row['usd']) / pad30, 'volume', False, f"{tick} traded ${float(row['usd']):,.0f} of the pad's ${pad30:,.0f} volume over the last 30 days (ponsfamily.com leaderboard and daily volume). Revenue is assumed to follow volume.")
     if t == 'stonkfun':
         rows = {r['date']: r for r in stonk_daily_raw()}
         if any(d not in rows or rows[d].get('platformPairExcludedUsd') is None or not rows[d].get('feeIncomeUsd') for d in win):

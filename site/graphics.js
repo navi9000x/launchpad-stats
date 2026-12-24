@@ -308,10 +308,42 @@ ${img(e, 80, 18)}<div style="display:flex;flex-direction:column;gap:4px"><div st
 ${foot(ft)}</div>`;
 }
 
+// Neutral on purpose: no highlighted pad and no pad's colors in the frame, so it reads as a comparison of all of them.
+function gOwnToken(D) {
+  const {P, W, mcapTime} = common(D);
+  const rows = [...P].sort((a, b) => (a.multipleEx ?? 1e9) - (b.multipleEx ?? 1e9));
+  const mx = Math.max(...rows.map(p => p.multipleEx || 0), 1e-9);
+  const basis = {volume: 'of pad volume', fees: 'of fee income', revenue: 'of revenue'};
+  const big = rows.length > 4 ? 30 : 34, logo = rows.length > 4 ? 52 : 60;
+  const track = (w, c) => `<div style="flex:1 1 auto;height:22px;border-radius:11px;background:#2E2E33;overflow:hidden"><div style="width:${w.toFixed(2)}%;height:100%;border-radius:11px;background:${c}"></div></div>`;
+  const val = (top, sub) => `<div style="width:200px;flex:none;text-align:right"><div style="font-size:${big}px;font-weight:800;line-height:1.05">${top}</div><div style="font-size:13.5px;color:#A1A1AA;margin-top:4px;white-space:nowrap">${sub}</div></div>`;
+  const grid = 'display:grid;grid-template-columns:330px minmax(0,1fr) minmax(0,1fr);gap:34px;align-items:center;';
+  const trs = rows.map((p, i) => {
+    const t = p.tokenShare;
+    return `<div style="${grid}padding:10px 16px;${i < rows.length - 1 ? 'border-bottom:1px solid #34343A' : ''}">
+<div style="display:flex;align-items:center;gap:16px">${img(p, logo, 13)}<div><div style="font-size:27px;font-weight:700">${esc(p.name)}</div><div style="font-size:15px;color:#A1A1AA">$${esc(p.ticker)} · ${esc(p.chain)}</div></div></div>
+<div style="display:flex;align-items:center;gap:18px">${track(t ? Math.max(t.pct * 100, 1.2) : 0, p.color)}${val(t ? (t.pct * 100).toFixed(1) + '%' : 'n/a', t ? basis[t.basis] : 'not published')}</div>
+<div style="display:flex;align-items:center;gap:18px">${track(p.multipleEx != null ? Math.max(p.multipleEx / mx * 100, 1.2) : 0, p.color)}${val(p.multipleEx != null ? p.multipleEx.toFixed(2) + 'x' : 'n/a', p.multiple != null ? `${p.multiple.toFixed(2)}x with $${esc(p.ticker)}${t && !t.exact ? ' · est.' : ''}` : '')}</div></div>`;
+  }).join('');
+  const how = [...new Set(rows.filter(p => p.tokenShare).map(p => p.tokenShare.basis))];
+  const ft = `Revenue = each platform's own share of trading fees, before buybacks and burns. Token share uses what each pad publishes${how.includes('revenue') ? ': revenue per coin (exact)' : ''}${how.includes('fees') ? ', fee income by pair' : ''}${how.includes('volume') ? ', or trading volume' : ''}. Est. = assumes revenue follows volume. Sources: ${srcText(P).replace(' Multiples exclude own-token trading.', '')} Market caps: CoinGecko circulating, ${mcapTime}. navi9000x.github.io/launchpad-stats`;
+  return `<div style="width:1600px;height:900px;box-sizing:border-box;color:#FFF;font-family:Inter,sans-serif;background:#18181B;display:flex;flex-direction:column;padding:40px 48px 26px">
+<div style="font-size:17px;font-weight:700;letter-spacing:.2em;color:#A1A1AA">LAUNCHPAD REVENUE QUALITY · ${range(W.start, W.end).toUpperCase()}</div>
+<div style="font-size:46px;font-weight:800;line-height:1.1;margin-top:8px">How much of each launchpad runs on its own token?</div>
+<div style="font-size:21px;color:#D4D4D8;margin-top:10px">Share of pad activity that is trading of the platform token, and what each pad is valued at once that revenue is taken out.</div>
+<div style="background:#232326;border:1px solid #34343A;border-radius:22px;margin:22px 0 14px;padding:10px 22px 12px;flex:1 1 auto;min-height:0;display:flex;flex-direction:column">
+<div style="${grid}padding:12px 16px 10px;border-bottom:1px solid #34343A;font-size:15px;font-weight:700;letter-spacing:.12em;color:#A1A1AA"><div>LAUNCHPAD</div>
+<div>PLATFORM TOKEN SHARE OF ACTIVITY<div style="font-size:13.5px;font-weight:400;letter-spacing:0;color:#8E8E96;margin-top:3px">Lower = more of the business comes from coins launched on the pad</div></div>
+<div>MARKET CAP / YEARLY REVENUE, W/O OWN TOKEN<div style="font-size:13.5px;font-weight:400;letter-spacing:0;color:#8E8E96;margin-top:3px">7-day revenue x 52, own-token trading left out. Lower = cheaper</div></div></div>
+<div style="flex:1 1 auto;display:flex;flex-direction:column;justify-content:space-evenly">${trs}</div></div>
+<div style="display:flex;align-items:flex-end;gap:24px"><div style="font-size:13px;line-height:1.45;color:#8E8E96;flex:1 1 0;min-width:0">${ft}</div><div style="font-size:15px;font-weight:700;color:#D4D4D8;white-space:nowrap;flex:none">@navi9000x</div></div></div>`;
+}
+
 const GRAPHICS = [
   {id: 'valuation', title: 'Revenue vs valuation', file: () => `${focusName()} revenue vs valuation`, w: 1600, h: 900, fn: gValuation},
   {id: 'daily', title: 'Daily fee revenue, all pads', file: () => 'Launchpad fee revenue', w: 1672, h: 941, fn: gDaily},
   {id: 'per1m', title: 'Revenue per $1M of market cap', file: () => 'Revenue per 1M market cap', w: 1600, h: 900, fn: gPer1m},
+  {id: 'owntoken', title: 'Own-token share and multiples', file: () => 'Launchpad own-token share and multiples', w: 1600, h: 900, fn: gOwnToken},
   {id: 'focus', title: 'Daily revenue, highlighted pad', file: () => `${focusName()} daily revenue`, w: 1600, h: 900, fn: gEtchy},
 ];
 window.GRAPHICS = GRAPHICS;
