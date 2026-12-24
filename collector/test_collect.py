@@ -388,4 +388,28 @@ def flaky(p):
 collect.SOURCES['flaky'] = flaky
 assert collect.source_twice({'revenue': {'type': 'flaky'}}) == {'2026-12-14': 1.0} and n['c'] == 2 and collect.QUICK is False
 print('PASS: retry rules')
+
+# platform token share: each basis, and refusals when the data is incomplete
+W = ['2026-12-08', '2026-12-09']
+P = lambda t: {'ticker': 'TKN', 'tokenShare': {'type': t}, 'revenue': {'site': 'x.test', 'file': 'dev_test.json'}}
+ts = collect.token_share(P('topcoins'), {'rev7': 100.0}, {'source': 'src', 'coins': [{'platform': False, 'share7': .5}, {'platform': True, 'share7': .04}]}, W)
+assert ts['pct'] == .04 and ts['basis'] == 'volume' and ts['exact'] is False
+assert collect.token_share(P('topcoins'), {'rev7': 100.0}, {'coins': [{'platform': True, 'share7': None}]}, W) is None
+assert collect.token_share(P('topcoins'), {'rev7': 100.0}, {'coins': [{'platform': False, 'share7': .5}]}, W) is None
+collect._cache['stonk_daily'] = ('ok', [{'date': W[0], 'platformPairExcludedUsd': 3.0, 'feeIncomeUsd': 100.0}, {'date': W[1], 'platformPairExcludedUsd': 1.0, 'feeIncomeUsd': 100.0}])
+ts = collect.token_share(P('stonkfun'), {'rev7': 100.0}, {}, W); assert abs(ts['pct'] - .02) < 1e-12 and ts['basis'] == 'fees'
+collect._cache['stonk_daily'] = ('ok', [{'date': W[0], 'platformPairExcludedUsd': 3.0, 'feeIncomeUsd': 100.0}])
+assert collect.token_share(P('stonkfun'), {'rev7': 100.0}, {}, W) is None                     # a day missing: no figure
+import datetime as _dt, os as _os, json as _json
+T = lambda d: int(_dt.datetime.fromisoformat(d + 'T00:00:00+00:00').timestamp())
+collect._cache['pons'] = ('ok', [{'timestamp': T(W[0]), 'volumeUsd': 600.0, 'revenueUsd': 1}, {'timestamp': T(W[1]), 'volumeUsd': 400.0, 'revenueUsd': 1}])
+ts = collect.token_share(P('pons'), {'rev7': 100.0}, {'coins': [{'platform': True, 'v7': 50.0}]}, W); assert ts['pct'] == .05 and ts['basis'] == 'volume'
+assert collect.token_share(P('pons'), {'rev7': 100.0}, {'coins': [{'platform': True, 'v7': None}]}, W) is None
+_f = _os.path.join(collect.ROOT, 'site', 'data', 'dev_test.json')
+_json.dump({'daily': [{'d': W[0], 'ownTokenUsd': 30.0}, {'d': W[1], 'ownTokenUsd': 46.0}]}, open(_f, 'w'))
+ts = collect.token_share(P('devfile'), {'rev7': 100.0}, {}, W); assert ts['pct'] == .76 and ts['exact'] is True and ts['basis'] == 'revenue'
+_os.remove(_f)
+assert collect.token_share({'ticker': 'T'}, {'rev7': 1.0}, {}, W) is None
+collect._cache.pop('stonk_daily', None); collect._cache.pop('pons', None)
+print('PASS: platform token share')
 print('ALL TESTS PASSED')

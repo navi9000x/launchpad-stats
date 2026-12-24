@@ -721,6 +721,44 @@ def mcap_close(hist, pid, day):
     return (h.get('close') or {}).get(day) or (h.get('snap') or {}).get(day)
 
 
+def token_share(p, x, top, win):
+    """Share of a pad's activity that is trading of its own platform token, over the 7-day window.
+    Returns {'pct', 'basis', 'exact', 'how'} or None when it cannot be measured.
+    basis 'revenue': the pad publishes revenue per coin, so the share of revenue is exact.
+    basis 'fees':    the pad publishes the fee income from its own token's pair.
+    basis 'volume':  only volumes are published; revenue is assumed to follow volume (an estimate)."""
+    t = (p.get('tokenShare') or {}).get('type')
+    tick = '$' + p['ticker']
+    def ok(pct, basis, exact, how):
+        return {'pct': pct, 'basis': basis, 'exact': exact, 'how': how} if pct is not None and 0 <= pct < 0.995 else None
+    if t == 'topcoins':
+        row = next((c for c in top.get('coins') or [] if c.get('platform')), None)
+        if not row or row.get('share7') is None:
+            return None
+        return ok(row['share7'], 'volume', False, f"{tick} was {row['share7']:.1%} of the pad's trading volume over the last 7 days ({top.get('source')}). Revenue is assumed to follow volume.")
+    if t == 'pons':
+        row = next((c for c in top.get('coins') or [] if c.get('platform')), None)
+        vol = {day_of_ts(r['timestamp']): float(r.get('volumeUsd') or 0) for r in pons_raw()}
+        if not row or row.get('v7') is None or any(not vol.get(d) for d in win):
+            return None
+        pad7 = sum(vol[d] for d in win)
+        return ok(row['v7'] / pad7, 'volume', False, f"{tick} traded ${row['v7']:,.0f} over the last 7 days against ${pad7:,.0f} of pad volume in the window (ponsfamily.com). Revenue is assumed to follow volume.")
+    if t == 'stonkfun':
+        rows = {r['date']: r for r in stonk_daily_raw()}
+        if any(d not in rows or rows[d].get('platformPairExcludedUsd') is None or not rows[d].get('feeIncomeUsd') for d in win):
+            return None
+        own, inc = sum(float(rows[d]['platformPairExcludedUsd']) for d in win), sum(float(rows[d]['feeIncomeUsd']) for d in win)
+        return ok(own / inc, 'fees', False, f"{tick}'s own pair made ${own:,.0f} of ${inc:,.0f} fee income in the window (stonkfun.xyz daily figures). The revenue shown here comes from DefiLlama, so the multiple without it is an estimate.")
+    if t == 'devfile':
+        j = json.load(open(os.path.join(ROOT, 'site', 'data', p['revenue']['file'])))
+        days = {r['d']: r for r in j['daily']}
+        if any(d not in days or days[d].get('ownTokenUsd') is None for d in win) or not x['rev7']:
+            return None
+        own = sum(days[d]['ownTokenUsd'] for d in win)
+        return ok(own / x['rev7'], 'revenue', True, f"${own:,.0f} of the window's ${x['rev7']:,.0f} revenue was the fee on trades of {tick} itself ({p['revenue']['site']}, per coin).")
+    return None
+
+
 def source_twice(p):
     """A revenue source that fails gets one more quick attempt after a pause (etchy.fun often times out once)."""
     global QUICK
@@ -945,6 +983,13 @@ def main():
 
     # --- top coins per launchpad, by volume
     top = update_top_coins(platforms, now, prev.get('topCoins') or {}, checks)
+
+    # --- how much of each pad's activity is trading of its own token, and the multiple without it
+    for x, p in zip(plats, platforms):
+        ts = safe(lambda: token_share(p, x, top.get(x['id']) or {}, win))
+        x['tokenShare'] = ts
+        x['rev7Ex'] = round(x['rev7'] * (1 - ts['pct']), 2) if ts else None
+        x['multipleEx'] = x['multiple'] / (1 - ts['pct']) if ts and x['multiple'] is not None else None
 
     # --- daily table: newest first, every day marked complete / in progress / waiting
     today = now.date().isoformat()

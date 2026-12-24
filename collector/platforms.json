@@ -31,6 +31,9 @@
       },
       "topcoins": {
         "type": "etchy"
+      },
+      "tokenShare": {
+        "type": "topcoins"
       }
     },
     {
@@ -70,6 +73,9 @@
         "type": "stonkfun_scaled"
       },
       "topcoins": {
+        "type": "stonkfun"
+      },
+      "tokenShare": {
         "type": "stonkfun"
       }
     },
@@ -113,6 +119,9 @@
       },
       "topcoins": {
         "type": "pons"
+      },
+      "tokenShare": {
+        "type": "pons"
       }
     },
     {
@@ -154,6 +163,9 @@
       },
       "topcoins": {
         "type": "montra"
+      },
+      "tokenShare": {
+        "type": "topcoins"
       }
     }
   ]
