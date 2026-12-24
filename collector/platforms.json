@@ -21,7 +21,7 @@
       "buy": {
         "url": "https://pump.fun/c/3964456f-fee5-487c-9702-14daf36c1f7d/navi9000x",
         "label": "pump.fun",
-        "referral": true
+        "referral": false
       },
       "burn": {
         "type": "etchy"

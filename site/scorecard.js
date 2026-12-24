@@ -291,7 +291,7 @@ function meth() {
 <p><b>Price change</b> is CoinGecko's 7-day and 30-day token price change. Revenue growth compares the latest 7 or 30 days with the 7 or 30 days before.</p>
 <p><b>What changed</b> compares the latest 7-day window with the one ending a day earlier, plus records and the largest 24-hour market cap move.</p>
 <p><b>Top coins</b> ranks each launchpad's coins by trading volume as the launchpad reports it, over the last 24 hours or 7 days. Share = the coin's volume ÷ the launchpad's own total volume over the same period, shown only where the launchpad publishes a comparable total. Revenue per coin isn't published by most of these launchpads, so it isn't shown in this table.</p>
-<p><b>Buy links</b> go to each coin's page on pump.fun. ${D.platforms.filter(p => p.buy && p.buy.referral).map(p => '$' + esc(p.ticker)).join(', ') || 'None'} ${D.platforms.filter(p => p.buy && p.buy.referral).length === 1 ? 'uses' : 'use'} the site owner's referral link; the others are plain links. Links don't affect any numbers. Not financial advice.</p>
+<p><b>Buy links</b> go to each coin's page on pump.fun. Links don't affect any numbers. Not financial advice.</p>
 <p><b>Sources.</b> Every figure is pulled hourly from the places below. Market caps and price changes for all pads are from CoinGecko, cross-checked against DexScreener.</p><ul style="margin:0 0 12px 18px;padding:0">${src}</ul>
 <p><b>Not included:</b> trading volume. Volume definitions differ too much between platforms and pools to compare fairly, so this page tracks revenue only.</p>`;
 }
