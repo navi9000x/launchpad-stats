@@ -60,7 +60,7 @@ const $ = id => document.getElementById(id);
 const usd = v => v == null ? 'n/a' : v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : v >= 1e3 ? '$' + (v / 1e3).toFixed(1) + 'K' : '$' + v.toFixed(0);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const PADS = [{id: 'hookit', name: 'HOOKIT', file: 'data/dev.json', color: '#E879F9',
-    rule: "Revenue = 0.4% of volume: HOOKIT's 1% base fee × (30% protocol + 10% $HKT holders), per hookit.fun/docs. Hook taxes go to creator pots and aren't counted. Volume: HOOKIT's own indexer, priced daily."},
+    rule: "Revenue = the trading fees HOOKIT's contracts actually booked to the protocol, read from the Ink chain (about 0.2% of volume). HOOKIT's docs imply 0.3%, plus 0.1% paid to $HKT holders in launched coins, which isn't counted as platform revenue. Days not read yet, and today, use the measured 7-day rate and are marked est."},
   {id: 'quadra', name: 'Quadra', file: 'data/dev_quadra.json', color: '#38BDF8',
     rule: "Revenue = Quadra's share of every trading fee, from Quadra's own data (quadracomputer.xyz/revenue): 100% of the fee on trades of $QUADRA itself (40% of that is burned), 20% on other coins, 15% on coins a referrer brought. Creators and holders keep the rest."}];
 const j = u => fetch(u + '?t=' + Date.now(), {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null);

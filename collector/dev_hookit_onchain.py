@@ -75,7 +75,8 @@ def measure(rpc, dev, prices, now, cache, budget=400):
     deadline = time.time() + budget
     days, dec = cache.setdefault('days', {}), cache.setdefault('decimals', {ZERO: 18})
     want = [start + dt.timedelta(days=i) for i in range(7)]
-    missing = [d for d in reversed(want) if d.isoformat() not in days]        # newest first: the most useful day lands first
+    hist = [today - dt.timedelta(days=i) for i in range(1, 31)]               # newest first: the most useful day lands first
+    missing = [d for d in hist if d.isoformat() not in days]
     if missing:
         try:
             head, head_ts = rpc.head()
@@ -144,6 +145,39 @@ def measure(rpc, dev, prices, now, cache, budget=400):
     return res
 
 
+def apply_revenue(dev, days, res):
+    """Revenue = what the contracts booked to the protocol. Days not read yet (and today) use the measured
+    7-day rate x that day's volume and are flagged as estimates. The documented 0.4% figure is kept as modelRevenueUsd."""
+    rate = (res.get('protocolPct') or 0) / 100
+    if not rate or res.get('daysMeasured', 0) < 4:
+        dev['revenueBasis'] = 'model'
+        return
+    today = dt.datetime.now(UTC).date()
+    for r in dev.get('daily') or []:
+        r.setdefault('modelRevenueUsd', r['revenueUsd'])
+        x = days.get(r['d'])
+        if x and r['d'] < today.isoformat():
+            r['revenueUsd'] = round(x['protocolUsd'], 2)
+        else:
+            r['revenueUsd'], r['estimate'] = round(r['volumeUsd'] * rate, 2), True
+    by = {r['d']: r for r in dev['daily']}
+    for n in (7, 14, 30):
+        w = dev.get(f'w{n}')
+        if w:
+            rows = [r for d, r in by.items() if w['start'] <= d <= w['end']]
+            w['modelRevenueUsd'], w['revenueUsd'] = w['revenueUsd'], round(sum(r['revenueUsd'] for r in rows), 2)
+            w['estimatedDays'] = sum(1 for r in rows if r.get('estimate'))
+    if dev.get('today') and dev['today']['d'] in by:
+        dev['today']['revenueUsd'], dev['today']['estimate'] = by[dev['today']['d']]['revenueUsd'], True
+    mc = (dev.get('mcap') or {}).get('usd')
+    if mc:
+        for k, w, f in (('multiple7', 'w7', 52), ('multiple14', 'w14', 365 / 14)):
+            if dev.get(w, {}).get('revenueUsd'):
+                dev.setdefault('model' + k[0].upper() + k[1:], dev.get(k))
+                dev[k] = round(mc / (dev[w]['revenueUsd'] * f), 3)
+    dev['revenueBasis'] = 'onchain'
+
+
 def main():
     dev = json.load(open(DEV))
     prices = json.load(open(PRICES)) if os.path.exists(PRICES) else {}
@@ -153,6 +187,7 @@ def main():
     json.dump(cache, open(STATE, 'w'), separators=(',', ':'))
     res['rpcCalls'], res['rpcFails'] = rpc.calls, rpc.fails
     dev['onchain'] = res
+    apply_revenue(dev, cache.get('days') or {}, res)
     dev['checks'] = [c for c in dev.get('checks') or [] if c.get('check') != 'On-chain protocol fees']
     if res.get('protocolPct') is not None:
         gap = res['protocolUsd'] / res['modelProtocolUsd'] - 1 if res['modelProtocolUsd'] else 0
