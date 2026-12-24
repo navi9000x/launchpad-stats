@@ -125,7 +125,7 @@ function bars() {
     panel('Market cap / yearly revenue, without platform token trading', "Market cap ÷ (7-day revenue × 52), leaving out revenue from trading the pad's own token. Estimated unless the pad publishes revenue per coin", 'multipleEx', mult, 'low', 'More revenue for each dollar of market cap: a cheaper valuation') +
     panel('Multiple with platform token trading', 'Market cap ÷ (7-day revenue × 52), all revenue counted', 'multiple', mult, 'low', 'More revenue for each dollar of market cap: a cheaper valuation') +
     panel('Platform token share of launchpad activity', "Share of the launchpad's own fee-paying volume, fee income or revenue that comes from its token. Trading of the token on other exchanges pays the launchpad nothing and is not counted", 'tokenPct', x => (x * 100).toFixed(1) + '%', 'low', 'Less of the business depends on trading the pad\'s own token') +
-    panel('Supply burned', 'Share of all tokens ever issued that has been burned', 'burnShare', x => (x * 100).toFixed(1) + '%');
+    panel('Supply burned', 'Share of all tokens ever issued that has been burned', 'burnShare', x => (x * 100).toFixed(1) + '%', 'high', 'More of the supply removed for good');
 }
 
 const METRIC = {
