@@ -405,7 +405,7 @@ async function download(btn) {
 }
 async function load() {
   try {
-    const r = await fetch('data/latest.json?t=' + Date.now(), {cache: 'no-store'});
+    const r = await fetch((window.DATA_URL || 'data/latest.json') + '?t=' + Date.now(), {cache: 'no-store'});
     if (!r.ok) throw new Error('HTTP ' + r.status);
     DATA = await r.json();
     window.DATA = DATA;

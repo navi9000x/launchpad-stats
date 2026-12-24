@@ -1,0 +1,48 @@
+{
+ "platforms": [
+  {
+   "id": "hookit",
+   "name": "HOOKIT",
+   "ticker": "HKT",
+   "chain": "Ink",
+   "color": "#E879F9",
+   "revenue": {
+    "type": "devfile",
+    "file": "dev.json",
+    "label": "Revenue reported by HOOKIT",
+    "site": "hookit.fun/stats"
+   },
+   "historyComplete": true,
+   "coingecko": "hookit",
+   "contract": {
+    "chain": "ink",
+    "address": "0xcf010ba185fd6ee6027b141e2c32614d673f8258"
+   },
+   "today": {
+    "type": "source"
+   }
+  },
+  {
+   "id": "quadra",
+   "name": "Quadra",
+   "ticker": "QUADRA",
+   "chain": "Base",
+   "color": "#38BDF8",
+   "revenue": {
+    "type": "devfile",
+    "file": "dev_quadra.json",
+    "label": "Quadra's share of fees",
+    "site": "quadracomputer.xyz/revenue"
+   },
+   "historyComplete": true,
+   "coingecko": "quadra",
+   "contract": {
+    "chain": "base",
+    "address": "0xb200000000000000000000bdb78b7b145fb15d7f"
+   },
+   "today": {
+    "type": "source"
+   }
+  }
+ ]
+}

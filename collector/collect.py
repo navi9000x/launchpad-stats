@@ -172,7 +172,19 @@ def src_pons(_cfg):
     return out
 
 
-SOURCES = {'etchy': src_etchy, 'defillama': src_defillama, 'pons': src_pons}
+def src_devfile(cfg):
+    """Preview only: daily revenue a dev collector already wrote to site/data (HOOKIT, Quadra)."""
+    j = json.load(open(os.path.join(ROOT, 'site', 'data', cfg['revenue']['file'])))
+    age = (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(j['generatedAt'])).total_seconds()
+    if age > 3 * 3600 or j.get('scanComplete') is False:
+        raise RuntimeError(f"{cfg['revenue']['file']} is stale or incomplete")
+    out = {r['d']: float(r['revenueUsd']) for r in j['daily']}
+    if not out:
+        raise RuntimeError('no days')
+    return out
+
+
+SOURCES = {'etchy': src_etchy, 'defillama': src_defillama, 'pons': src_pons, 'devfile': src_devfile}
 
 
 def fill_stonkfun(d, today):
