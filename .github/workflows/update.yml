@@ -54,6 +54,13 @@ jobs:
           ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
         run: python collector/dev_hookit_onchain.py
 
+      - name: Dev probe (temporary)
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
+        run: python collector/dev_probe.py
+
       - name: Privacy check (blocks the commit if a key or personal data appears)
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
