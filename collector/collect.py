@@ -1127,6 +1127,7 @@ def burn_info(p, b, mc, h, today):
             'usd': b['tokens'] * mc['price'] if mc.get('price') else None,
             'd7': b['tokens'] - ago if ago is not None and b['tokens'] >= ago else None,
             'supply': supply, 'initialSupply': (p.get('burn') or {}).get('initialSupply'),
+            'site': BURN_SITE.get((p.get('burn') or {}).get('type')),
             'stale': b['stale']}
 
 
