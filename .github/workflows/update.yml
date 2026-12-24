@@ -35,24 +35,19 @@ jobs:
       - name: Self-test (offline, checks the math against the Dec 8-14 figures)
         run: python collector/test_collect.py
 
-      - name: Fetch latest data
-        env:
-          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
-        run: python collector/collect.py
-
-      - name: Fetch dev data (HOOKIT, hidden dev page only; never blocks the live site)
+      - name: Fetch HOOKIT data (never blocks the other pads)
         continue-on-error: true
         timeout-minutes: 8
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
         run: python collector/dev_hookit.py
 
-      - name: Check HOOKIT fees on-chain (dev only)
+      - name: HOOKIT reported revenue and on-chain floor
         continue-on-error: true
         timeout-minutes: 9
         run: python collector/dev_hookit_onchain.py
 
-      - name: Fetch dev data (Quadra, from Base)
+      - name: Fetch Quadra data (never blocks the other pads)
         continue-on-error: true
         timeout-minutes: 9
         env:
@@ -61,12 +56,10 @@ jobs:
           PYTHONUNBUFFERED: '1'
         run: python collector/dev_quadra.py
 
-      - name: Build the 6-pad preview (hidden preview page only)
-        continue-on-error: true
-        timeout-minutes: 6
+      - name: Fetch latest data
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
-        run: python collector/preview.py
+        run: python collector/collect.py
 
       - name: Privacy check (blocks the commit if a key or personal data appears)
         env:
@@ -88,7 +81,7 @@ jobs:
             cp -a /tmp/fresh/data/. site/data/
             rsync -a --delete /tmp/fresh/coins/ site/coins/
             git add site/data/latest.json site/data/mcap_history.json site/data/coin_history.json site/coins
-            git add site/data/dev.json site/data/dev_prices.json site/data/dev_quadra.json site/data/dev_quadra_cache.json site/data/dev_hookit_onchain.json site/data/preview.json site/data/preview_mcap.json 2>/dev/null || true
+            git add site/data/dev.json site/data/dev_prices.json site/data/dev_quadra.json site/data/dev_quadra_cache.json site/data/dev_hookit_onchain.json 2>/dev/null || true
             git diff --cached --quiet && exit 0
             git commit -q -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC"
             git push -q origin HEAD:main && exit 0
@@ -97,7 +90,7 @@ jobs:
           exit 1
 
       - name: Version script URLs so visitors never mix old scripts with a new page
-        run: sed -i -E "s#(scorecard|graphics|saveimg)\.js\"#\1.js?v=${GITHUB_SHA::8}\"#" site/index.html site/graphics.html site/preview.html
+        run: sed -i -E "s#(scorecard|graphics|saveimg)\.js\"#\1.js?v=${GITHUB_SHA::8}\"#" site/index.html site/graphics.html
 
       - name: Render the live share card (falls back to the static card on failure)
         continue-on-error: true

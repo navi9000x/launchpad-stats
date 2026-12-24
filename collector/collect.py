@@ -23,6 +23,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # for solana_meta
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, 'collector', 'platforms.json')
+EXTRA = os.path.join(ROOT, 'collector', 'platforms_extra.json')   # set to None in the offline tests
 OUT = os.path.join(ROOT, 'site', 'data', 'latest.json')
 MCAP_FILE = os.path.join(ROOT, 'site', 'data', 'mcap_history.json')
 COIN_FILE = os.path.join(ROOT, 'site', 'data', 'coin_history.json')
@@ -174,7 +175,10 @@ def src_pons(_cfg):
 
 def src_devfile(cfg):
     """Preview only: daily revenue a dev collector already wrote to site/data (HOOKIT, Quadra)."""
-    j = json.load(open(os.path.join(ROOT, 'site', 'data', cfg['revenue']['file'])))
+    path = os.path.join(ROOT, 'site', 'data', cfg['revenue']['file'])
+    if not os.path.exists(path):
+        raise RuntimeError('its data file has not been written yet')
+    j = json.load(open(path))
     age = (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(j['generatedAt'])).total_seconds()
     if age > 3 * 3600 or j.get('scanComplete') is False:
         raise RuntimeError(f"{cfg['revenue']['file']} is stale or incomplete")
@@ -674,6 +678,8 @@ def fetch_prices(platforms):
     for p in platforms:
         x = byid.get(p['coingecko']) or {}
         mc = x.get('market_cap')
+        if (not mc or mc <= 0) and p.get('optional'):
+            continue                      # a newer pad without a cap is left out; it never spoils the others
         if not mc or mc <= 0:
             raise RuntimeError(f"coingecko: no market cap for {p['coingecko']}")
         at = x.get('last_updated')
@@ -801,6 +807,9 @@ def main():
     now = dt.datetime.now(dt.timezone.utc)
     cfg = json.load(open(CONFIG))
     platforms = cfg['platforms']
+    if EXTRA and os.path.exists(EXTRA):      # newer pads: shown when their data is there, never allowed to stop the run
+        platforms = platforms + [dict(x, optional=True) for x in json.load(open(EXTRA))['platforms']]
+    skipped = []
     prev = {}
     if os.path.exists(OUT):
         try:
@@ -836,6 +845,11 @@ def main():
         except Exception as e:  # noqa: BLE001
             errors.append(f'{pid}: {e}')
             old = prev_p.get(pid)
+            if not old and p.get('optional'):
+                skipped.append(pid)
+                errors.pop()
+                checks.append({'pid': None, 'check': 'Pad left out', 'status': 'warn', 'detail': f'{p["name"]} has no data yet this run ({str(e)[:120]}); it is left out until its source answers.'})
+                continue
             if not old:
                 print('FATAL: no data and no previous data for', pid, e, file=sys.stderr)
                 sys.exit(1)
@@ -871,6 +885,15 @@ def main():
                                    'detail': f'{", ".join(est_days[pid])} estimated from montramarkets.xyz fees x {ratio:.0%} (DefiLlama vs montramarkets.xyz, prior 7 days) until DefiLlama posts its figure.'})
             except Exception as e:  # noqa: BLE001
                 checks.append({'pid': pid, 'check': 'Estimated days', 'status': 'warn', 'detail': f'Could not fill recent days from montramarkets.xyz ({e}).'})
+    for p in platforms:
+        if p.get('optional') and p['id'] not in skipped and p['id'] not in prices:
+            skipped.append(p['id'])
+            checks.append({'pid': None, 'check': 'Pad left out', 'status': 'warn', 'detail': f'{p["name"]} has no market cap this run; it is left out until CoinGecko answers.'})
+    if skipped:
+        platforms = [p for p in platforms if p['id'] not in skipped]
+        for pid in skipped:
+            for m in (daily, stale, fetched, est_days, prices):
+                m.pop(pid, None)
     missing = [p['id'] for p in platforms if p['id'] not in prices]
     if missing:
         print('FATAL: no market cap for', missing, file=sys.stderr)

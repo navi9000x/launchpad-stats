@@ -31,7 +31,7 @@ a{color:var(--ink)}
 </head>
 <body><div class="wrap">
 <h1>Dev: new launchpads</h1>
-<div class="sub">Hidden test page. Not linked from the site. Numbers here are being verified before a pad goes live.</div>
+<div class="sub">Hidden test page. Not linked from the site. Working data behind HOOKIT and Quadra, with every check.</div>
 <div class="tabs" id="tabs"></div>
 <div class="banner" id="status">Loading…</div>
 
@@ -86,7 +86,8 @@ function render(D) {
   if (H.w7 && H.w7.feesUsd != null) cards.push(['7D TOTAL FEES', usd(H.w7.feesUsd)], ['PLATFORM KEEPS', H.keepsPct7 != null ? H.keepsPct7 + '%' : 'n/a'], ['COINS LAUNCHED', (H.tokensIndexed || 0).toLocaleString()]);
   $('cards').innerHTML = cards.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('');
   const rows = D ? D.platforms.map(p => ({name: p.name, rev: p.rev7, mcap: p.mcap, m: p.multiple, win: `${D.window.start} to ${D.window.end}`})) : [];
-  PADS.forEach(p => { const h = p.H; if (h && h.w7) rows.push({name: p.name + ' (dev)', rev: h.w7.revenueUsd, mcap: (h.mcap || {}).usd, m: h.multiple7, win: `${h.w7.start} to ${h.w7.end}`, hk: true}); });
+  const liveIds = new Set(D ? D.platforms.map(p => p.id) : []);
+  PADS.forEach(p => { const h = p.H; if (h && h.w7 && !liveIds.has(p.id)) rows.push({name: p.name + ' (dev)', rev: h.w7.revenueUsd, mcap: (h.mcap || {}).usd, m: h.multiple7, win: `${h.w7.start} to ${h.w7.end}`, hk: true}); });
   rows.sort((a, b) => (a.m ?? 1e9) - (b.m ?? 1e9));
   $('cmp').innerHTML = '<tr><th>Pad</th><th>7d revenue</th><th>Market cap</th><th>Multiple</th><th>Window</th></tr>' +
     rows.map(r => `<tr class="${r.hk ? 'hk' : ''}"><td>${esc(r.name)}</td><td>${usd(r.rev)}</td><td>${usd(r.mcap)}</td><td>${x(r.m)}</td><td>${r.win}</td></tr>`).join('');

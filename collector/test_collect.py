@@ -120,6 +120,7 @@ class Frozen(dt.datetime):
         return cls.NOW
 
 collect.dt.datetime = Frozen
+collect.EXTRA = None          # the offline fixtures cover the four core pads
 ORIG_GET = collect.get
 collect.get = fake_get
 def _offline(*a, **k):
@@ -390,30 +391,42 @@ assert collect.source_twice({'revenue': {'type': 'flaky'}}) == {'2026-12-14': 1.
 print('PASS: retry rules')
 
 # platform token share: each basis, and refusals when the data is incomplete
-W = ['2026-12-08', '2026-12-09']
-P = lambda t: {'ticker': 'TKN', 'tokenShare': {'type': t}, 'revenue': {'site': 'x.test', 'file': 'dev_test.json'}}
-ts = collect.token_share(P('topcoins'), {'rev7': 100.0}, {'source': 'src', 'coins': [{'platform': False, 'share7': .5}, {'platform': True, 'share7': .04}]}, W)
-assert ts['pct'] == .04 and ts['basis'] == 'volume' and ts['exact'] is False
-assert collect.token_share(P('topcoins'), {'rev7': 100.0}, {'coins': [{'platform': True, 'share7': None}]}, W) is None
-assert collect.token_share(P('topcoins'), {'rev7': 100.0}, {'coins': [{'platform': False, 'share7': .5}]}, W) is None
-collect._cache['stonk_daily'] = ('ok', [{'date': W[0], 'platformPairExcludedUsd': 3.0, 'feeIncomeUsd': 100.0}, {'date': W[1], 'platformPairExcludedUsd': 1.0, 'feeIncomeUsd': 100.0}])
-ts = collect.token_share(P('stonkfun'), {'rev7': 100.0}, {}, W); assert abs(ts['pct'] - .02) < 1e-12 and ts['basis'] == 'fees'
-collect._cache['stonk_daily'] = ('ok', [{'date': W[0], 'platformPairExcludedUsd': 3.0, 'feeIncomeUsd': 100.0}])
-assert collect.token_share(P('stonkfun'), {'rev7': 100.0}, {}, W) is None                     # a day missing: no figure
+_W = ['2026-12-08', '2026-12-09']
+_P = lambda t: {'ticker': 'TKN', 'tokenShare': {'type': t}, 'revenue': {'site': 'x.test', 'file': 'dev_test.json'}}
+_tsr = collect.token_share(_P('topcoins'), {'rev7': 100.0}, {'source': 'src', 'coins': [{'platform': False, 'share7': .5}, {'platform': True, 'share7': .04}]}, _W)
+assert _tsr['pct'] == .04 and _tsr['basis'] == 'volume' and _tsr['exact'] is False
+assert collect.token_share(_P('topcoins'), {'rev7': 100.0}, {'coins': [{'platform': True, 'share7': None}]}, _W) is None
+assert collect.token_share(_P('topcoins'), {'rev7': 100.0}, {'coins': [{'platform': False, 'share7': .5}]}, _W) is None
+collect._cache['stonk_daily'] = ('ok', [{'date': _W[0], 'platformPairExcludedUsd': 3.0, 'feeIncomeUsd': 100.0}, {'date': _W[1], 'platformPairExcludedUsd': 1.0, 'feeIncomeUsd': 100.0}])
+_tsr = collect.token_share(_P('stonkfun'), {'rev7': 100.0}, {}, _W); assert abs(_tsr['pct'] - .02) < 1e-12 and _tsr['basis'] == 'fees'
+collect._cache['stonk_daily'] = ('ok', [{'date': _W[0], 'platformPairExcludedUsd': 3.0, 'feeIncomeUsd': 100.0}])
+assert collect.token_share(_P('stonkfun'), {'rev7': 100.0}, {}, _W) is None                     # a day missing: no figure
 import datetime as _dt, os as _os, json as _json
-T = lambda d: int(_dt.datetime.fromisoformat(d + 'T00:00:00+00:00').timestamp())
-collect._cache['pons'] = ('ok', [{'timestamp': T(W[0]), 'volumeUsd': 600.0, 'revenueUsd': 1}, {'timestamp': T(W[1]), 'volumeUsd': 400.0, 'revenueUsd': 1}])
-ts = collect.token_share(P('pons'), {'rev7': 100.0}, {'coins': [{'platform': True, 'v7': 50.0}]}, W); assert ts['pct'] == .05 and ts['basis'] == 'volume'
-assert collect.token_share(P('pons'), {'rev7': 100.0}, {'coins': [{'platform': True, 'v7': None}]}, W) is None
+_T = lambda d: int(_dt.datetime.fromisoformat(d + 'T00:00:00+00:00').timestamp())
+collect._cache['pons'] = ('ok', [{'timestamp': _T(_W[0]), 'volumeUsd': 600.0, 'revenueUsd': 1}, {'timestamp': _T(_W[1]), 'volumeUsd': 400.0, 'revenueUsd': 1}])
+_tsr = collect.token_share(_P('pons'), {'rev7': 100.0}, {'coins': [{'platform': True, 'v7': 50.0}]}, _W); assert _tsr['pct'] == .05 and _tsr['basis'] == 'volume'
+assert collect.token_share(_P('pons'), {'rev7': 100.0}, {'coins': [{'platform': True, 'v7': None}]}, _W) is None
 _f = _os.path.join(collect.ROOT, 'site', 'data', 'dev_test.json')
-_json.dump({'daily': [{'d': W[0], 'ownTokenUsd': 30.0}, {'d': W[1], 'ownTokenUsd': 46.0}]}, open(_f, 'w'))
-ts = collect.token_share(P('devfile'), {'rev7': 100.0}, {}, W); assert ts['pct'] == .76 and ts['exact'] is True and ts['basis'] == 'revenue'
-_json.dump({'daily': [{'d': W[0], 'ownTokenVolUsd': 200.0, 'volumeUsd': 1000.0}, {'d': W[1], 'ownTokenVolUsd': 80.0, 'volumeUsd': 1000.0}]}, open(_f, 'w'))
-ts = collect.token_share(P('devfile'), {'rev7': 100.0}, {}, W); assert ts['pct'] == .14 and ts['basis'] == 'volume' and ts['exact'] is False
-_json.dump({'daily': [{'d': W[0], 'ownTokenVolUsd': 200.0, 'volumeUsd': 1000.0}, {'d': W[1], 'volumeUsd': 1000.0}]}, open(_f, 'w'))
-assert collect.token_share(P('devfile'), {'rev7': 100.0}, {}, W) is None                      # a day not covered: no figure
+_json.dump({'daily': [{'d': _W[0], 'ownTokenUsd': 30.0}, {'d': _W[1], 'ownTokenUsd': 46.0}]}, open(_f, 'w'))
+_tsr = collect.token_share(_P('devfile'), {'rev7': 100.0}, {}, _W); assert _tsr['pct'] == .76 and _tsr['exact'] is True and _tsr['basis'] == 'revenue'
+_json.dump({'daily': [{'d': _W[0], 'ownTokenVolUsd': 200.0, 'volumeUsd': 1000.0}, {'d': _W[1], 'ownTokenVolUsd': 80.0, 'volumeUsd': 1000.0}]}, open(_f, 'w'))
+_tsr = collect.token_share(_P('devfile'), {'rev7': 100.0}, {}, _W); assert _tsr['pct'] == .14 and _tsr['basis'] == 'volume' and _tsr['exact'] is False
+_json.dump({'daily': [{'d': _W[0], 'ownTokenVolUsd': 200.0, 'volumeUsd': 1000.0}, {'d': _W[1], 'volumeUsd': 1000.0}]}, open(_f, 'w'))
+assert collect.token_share(_P('devfile'), {'rev7': 100.0}, {}, _W) is None                      # a day not covered: no figure
 _os.remove(_f)
-assert collect.token_share({'ticker': 'T'}, {'rev7': 1.0}, {}, W) is None
+assert collect.token_share({'ticker': 'T'}, {'rev7': 1.0}, {}, _W) is None
 collect._cache.pop('stonk_daily', None); collect._cache.pop('pons', None)
 print('PASS: platform token share')
+
+# optional pads: one with no data is left out and the run still succeeds; with data it is included
+import tempfile as _tf
+_x = os.path.join(_tf.mkdtemp(), 'extra.json')
+_json.dump({'platforms': [{'id': 'ghost', 'name': 'Ghost', 'ticker': 'GH', 'chain': 'X', 'color': '#fff', 'coingecko': 'ghost',
+                           'revenue': {'type': 'devfile', 'file': 'does_not_exist.json', 'label': 'x', 'site': 'x.test'}}]}, open(_x, 'w'))
+collect.EXTRA = _x
+Dg = run(tmp)
+assert [p['id'] for p in Dg['platforms']] == ['etchy', 'stonkfun', 'pons', 'montra'] and any(c['check'] == 'Pad left out' for c in Dg['checks']) and not Dg['errors']
+assert abs(Dg['totals']['rev7'] - D['totals']['rev7']) < 0.01
+collect.EXTRA = None
+print('PASS: optional pads never stop a run')
 print('ALL TESTS PASSED')
