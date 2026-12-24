@@ -470,8 +470,8 @@ COIN_SRC = {'etchy': 'etchy.fun (hourly candles)', 'stonkfun': 'stonkfun.xyz poo
 
 
 SOL_RPC = 'https://solana-rpc.publicnode.com'
-DEX_CHAIN = {'solana': 'solana', 'robinhood': 'robinhood', 'elysium': 'elysium'}
-CG_PLATFORM = {'solana': 'solana', 'robinhood': 'robinhood', 'elysium': 'elysium-kinetiq'}
+DEX_CHAIN = {'solana': 'solana', 'robinhood': 'robinhood', 'elysium': 'elysium', 'ink': 'ink', 'base': 'base'}
+CG_PLATFORM = {'solana': 'solana', 'robinhood': 'robinhood', 'elysium': 'elysium-kinetiq', 'ink': 'ink', 'base': 'base'}
 LOGO_RETRY_H = 24       # a coin with no logo found is retried at most once a day
 LOGO_KEEP_DAYS = 60     # logo files unused this long are removed
 
@@ -549,6 +549,10 @@ def coin_image(cid, url, chain=None, address=None, logos=None, today=None):
         if os.path.exists(os.path.join(COIN_IMG_DIR, base + ext)):
             ent['used'] = today
             return f'coins/{base}{ext}'
+    if ent.get('tried') and chain in ('ink', 'base') and not ent.get('dex'):
+        ent.pop('tried')                 # looked up before DexScreener covered this chain here: try again now
+    if chain in ('ink', 'base'):
+        ent['dex'] = 1
     if ent.get('tried'):
         last = dt.datetime.fromisoformat(ent['tried'])
         if (dt.datetime.now(dt.timezone.utc) - last).total_seconds() < LOGO_RETRY_H * 3600:
