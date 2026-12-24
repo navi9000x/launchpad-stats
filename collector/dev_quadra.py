@@ -523,6 +523,7 @@ def build_from_site(now):
     j = collect.get(SITE + '/pools?range=all', headers=h)
     c = collect.get(SITE + '/coins', headers=h)
     d24 = collect.get(SITE + '/pools?range=24h', headers=h)
+    d7 = collect.get(SITE + '/pools?range=7d', headers=h)
     if not j.get('pools'):
         raise RuntimeError(f"quadra api: {j.get('error') or 'no pools'}")
     coins = {x['token'].lower(): x for x in c.get('coins') or []}
@@ -583,7 +584,13 @@ def build_from_site(now):
         x = dex.get(((coins.get(p['token'].lower()) or {}).get('poolId') or '').lower())
         rows.append({'address': p['token'], 'symbol': p.get('symbol'), 'quote': p.get('quoteSymbol'), 'volume24hUsd': round(p['now']['closed'][0], 2),
                      'dexscreener24hUsd': ((x or {}).get('volume') or {}).get('h24') if x else None})
+    v7 = {p['token'].lower(): ((p.get('now') or {}).get('closed') or [0])[0] for p in d7.get('pools') or []}
+    for r, p in zip(rows, top):
+        r['volume7dUsd'] = round(v7.get(p['token'].lower()) or 0, 2)
+        r['name'] = p.get('name') or ''
     out['topCoins'] = rows
+    out['pad24'] = round(sum(((p.get('now') or {}).get('closed') or [0])[0] for p in d24.get('pools') or []), 2)
+    out['pad7'] = round(sum(v7.values()), 2)
     both = [r for r in rows if r['dexscreener24hUsd']]
     if both:
         a, b = sum(r['volume24hUsd'] for r in both), sum(r['dexscreener24hUsd'] for r in both)

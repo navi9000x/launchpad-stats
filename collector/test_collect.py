@@ -443,4 +443,15 @@ assert [p['id'] for p in Dg['platforms']] == ['etchy', 'stonkfun', 'pons', 'mont
 assert abs(Dg['totals']['rev7'] - D['totals']['rev7']) < 0.01
 collect.EXTRA = None
 print('PASS: optional pads never stop a run')
+
+# top coins: partial 7-day sums, and coins read from a pad's own data file
+_now = _dt.datetime(2026, 12, 14, 12, tzinfo=_dt.timezone.utc)
+_ser = {(_now - _dt.timedelta(days=k)).isoformat(): 10.0 for k in (0, 1, 3)}
+assert collect.tile_part(_ser, _now) == (30.0, 3) and collect.tile_part({}, _now) == (0.0, 0) and collect.tile7(_ser, _now) is None
+_f2 = _os.path.join(collect.ROOT, 'site', 'data', 'dev_test.json')
+_json.dump({'pad24': 1000.0, 'pad7': 5000.0, 'topCoins': [{'address': '0xAA', 'symbol': 'A', 'volume24hUsd': 400.0, 'volume7dUsd': 900.0}, {'address': '0xBB', 'symbol': 'B', 'volume24hUsd': 0}]}, open(_f2, 'w'))
+_rows = collect.coins_devfile({'id': 'zz', 'revenue': {'file': 'dev_test.json'}, 'contract': {'address': '0xaa'}})
+assert len(_rows) == 1 and _rows[0]['platform'] and _rows[0]['v7'] == 900.0 and collect._DEVPAD['zz'] == (1000.0, 5000.0)
+_os.remove(_f2)
+print('PASS: top coins for file-based pads; partial 7-day sums')
 print('ALL TESTS PASSED')

@@ -322,10 +322,40 @@ def main():
             except (TypeError, ValueError):
                 continue
             if addr and v > 0:
-                rows.append({'address': addr, 'symbol': t.get('ticker') or t.get('symbol') or '', 'volume24hUsd': round(v, 2)})
+                rows.append({'address': addr, 'symbol': t.get('ticker') or t.get('symbol') or '', 'volume24hUsd': round(v, 2),
+                             'name': t.get('name') or '', 'image': t.get('image') if str(t.get('image') or '').startswith('https://') else '',
+                             'mcap': collect.num(t.get('marketCap')), 'quote': (t.get('quoteAddress') or '').lower(), 'quoteUsd': qu})
         rows.sort(key=lambda r: -r['volume24hUsd'])
         out['launchesVolume24hUsd'] = round(sum(r['volume24hUsd'] for r in rows), 2)
         out['topCoins'] = rows[:10]
+        out['pad24'] = out['launchesVolume24hUsd']
+        # 7 days per coin from the indexer's hourly candles (volume in the coin's quote asset, at that asset's price now)
+        dec = {}
+        for r0 in (st or {}).get('daily') or []:
+            for q in r0.get('quotes') or []:
+                dec[q['quote'].lower()] = int(q.get('quoteDecimals') or 18)
+        cut = now.timestamp() - 7 * 86400
+        for c in out['topCoins']:
+            try:
+                if not c.get('quoteUsd') or c['quote'] not in dec:
+                    continue
+                cs = collect.get(IDX + f"/v1/tokens/{c['address']}/candles?interval=1h&limit=200").get('candles') or []
+                c['volume7dUsd'] = round(sum(int(x['vQuote']) for x in cs if x['t'] >= cut) / 10 ** dec[c['quote']] * c['quoteUsd'], 2)
+            except Exception as e:  # noqa: BLE001
+                out['notes'].append(f"7d volume {c['symbol']}: {str(e)[:80]}")
+        # the pad's rolling 7 days, same way: indexer volume per quote asset at today's prices
+        try:
+            w7 = ((st or {}).get('windows') or {}).get('7d') or {}
+            tot, ok7 = 0.0, bool(w7.get('quotes'))
+            for q in w7.get('quotes') or []:
+                px = px_on(prices.get(q['quote'].lower()) or {}, today)
+                amt = int(q.get('volumeQuote') or 0) / 10 ** int(q.get('quoteDecimals') or 18)
+                if px is None and amt:
+                    ok7 = ok7 and amt * 1 < 1        # an unpriced asset with real volume: no total
+                tot += amt * (px or 0)
+            out['pad7'] = round(tot, 2) if ok7 and tot else None
+        except Exception:  # noqa: BLE001
+            out['pad7'] = None
         out['launchesSample'] = sorted((L or [{}])[0].keys()) if L else []
         if rows:
             dp = collect.get('https://api.dexscreener.com/tokens/v1/ink/' + ','.join(r['address'] for r in rows[:10])) or []

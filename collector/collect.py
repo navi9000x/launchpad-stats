@@ -451,7 +451,20 @@ def fill_mcaps(coins, chain):
             c['mcapSrc'] = 'dexscreener'
 
 
-COINS = {'etchy': coins_etchy, 'stonkfun': coins_stonkfun, 'pons': coins_pons, 'montra': coins_montra}
+_DEVPAD = {}
+
+
+def coins_devfile(p):
+    """Top coins a pad's own collector already wrote (HOOKIT, Quadra): 24h and 7 days per coin, plus the pad totals."""
+    j = json.load(open(os.path.join(ROOT, 'site', 'data', p['revenue']['file'])))
+    me = p['contract']['address'].lower()
+    _DEVPAD[p['id']] = (j.get('pad24'), j.get('pad7'))
+    return [{'id': c['address'].lower(), 'symbol': c.get('symbol') or '', 'name': c.get('name') or '', 'v24': float(c['volume24hUsd']),
+             'v7': c.get('volume7dUsd'), 'platform': c['address'].lower() == me, 'address': c['address'].lower(),
+             'image': c.get('image') or '', 'mcap': c.get('mcap')} for c in j.get('topCoins') or [] if c.get('volume24hUsd')]
+
+
+COINS = {'devfile': coins_devfile, 'etchy': coins_etchy, 'stonkfun': coins_stonkfun, 'pons': coins_pons, 'montra': coins_montra}
 PAD24 = {'etchy': pad24_etchy, 'montra': pad24_montra}
 COIN_SRC = {'etchy': 'etchy.fun (hourly candles)', 'stonkfun': 'stonkfun.xyz pools', 'pons': 'ponsfamily.com launches', 'montra': 'montramarkets.xyz tokens'}
 
@@ -582,6 +595,19 @@ def tile7(series, now):
     return total
 
 
+def tile_part(series, now):
+    """Like tile7, but returns (sum of the daily readings that exist, how many of the 7 exist)."""
+    pts = sorted((dt.datetime.fromisoformat(k), v) for k, v in (series or {}).items())
+    total, n = 0.0, 0
+    for k in range(7):
+        target = now - dt.timedelta(days=k)
+        best = min(pts, key=lambda kv: abs((kv[0] - target).total_seconds()), default=None)
+        if best and abs((best[0] - target).total_seconds()) <= 90 * 60:
+            total += best[1]
+            n += 1
+    return total, n
+
+
 def update_top_coins(platforms, now, prev_top, checks):
     hist = {}
     if os.path.exists(COIN_FILE):
@@ -624,6 +650,8 @@ def update_top_coins(platforms, now, prev_top, checks):
                     del h[key][cid]
         h['pad'] = {k: v for k, v in h['pad'].items() if k >= cutoff}
         pad7 = tile7(h['pad'], now) if t in PAD24 else None
+        if t == 'devfile' and pid in _DEVPAD:
+            pad24, pad7 = _DEVPAD[pid]
         if pad24 is not None and h.get('last') and h['pad']:
             # compare coins with the pad total from the same hour the coin list was taken
             at = dt.datetime.fromisoformat(h['last'])
@@ -632,7 +660,9 @@ def update_top_coins(platforms, now, prev_top, checks):
                 pad24 = h['pad'][k]
         rows = []
         for c in coins:
-            v7 = c.get('v7') if t == 'etchy' else tile7(h['coins'].get(c['id'], {}), now)
+            direct = t in ('etchy', 'devfile')             # the source gives a real 7-day figure
+            v7 = c.get('v7') if direct else tile7(h['coins'].get(c['id'], {}), now)
+            part = (None, 0) if direct or v7 is not None else tile_part(h['coins'].get(c['id'], {}), now)
             addr = c.get('address') or ''
             rows.append({'symbol': c['symbol'], 'name': c['name'], 'platform': c['platform'], 'v24': round(c['v24'], 2),
                          'img': coin_image(c['id'], c.get('image'), (p.get('contract') or {}).get('chain'), c.get('address'),
@@ -640,10 +670,12 @@ def update_top_coins(platforms, now, prev_top, checks):
                          'url': 'https://pump.fun/coin/' + addr if re.fullmatch(r'[A-Za-z0-9]{32,44}|0x[0-9a-fA-F]{40}', addr) else None,
                          'short': c['id'][:4] + '…' + c['id'][-4:],
                          'v7': None if v7 is None else round(v7, 2),
+                         # not yet a full week of readings: the days recorded so far, as a floor
+                         'v7p': round(part[0], 2) if part[1] else None, 'v7d': part[1] or None,
                          'mcap': None if not c.get('mcap') else round(c['mcap']), 'mcapSrc': c.get('mcapSrc'),
                          'share24': c['v24'] / pad24 if pad24 else None,
                          'share7': v7 / pad7 if (v7 is not None and pad7) else None})
-        out[pid] = {'asOf': h.get('last'), 'source': COIN_SRC[t], 'pad24': pad24, 'pad7': pad7, 'coins': rows}
+        out[pid] = {'asOf': h.get('last'), 'source': (p.get('topcoins') or {}).get('source') or COIN_SRC.get(t, ''), 'pad24': pad24, 'pad7': pad7, 'coins': rows}
     # Keep each address's logo; only remove files no list has used for LOGO_KEEP_DAYS.
     import hashlib
     logos = hist.setdefault('logos', {})
