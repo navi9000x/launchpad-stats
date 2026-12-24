@@ -68,7 +68,7 @@ def token_meta(rpc, cache, addr):
     return t
 
 
-def scan(rpc, cache, head, head_ts, deadline):
+def scan(rpc, cache, head, head_ts, deadline, save=None):
     """Read new blocks chunk by chunk. A chunk is committed to the cache only when all three reads for it succeeded."""
     pools, diag = cache['pools'], cache['diag']
     start_ts = int(dt.datetime.combine(dt.date.fromisoformat(START_DAY), dt.time(), UTC).timestamp())
@@ -80,79 +80,87 @@ def scan(rpc, cache, head, head_ts, deadline):
         return edge[n]
     safe = head - 5
     cutoff_hour = int(head_ts // 3600) - 30
+    first, t_start = x, time.time()
     while x <= safe and time.time() < deadline:
         y = min(safe, x + CHUNK - 1)
-        # 1. launches and referrals
-        flogs, _ = rpc.logs({'address': list(FACTORIES)}, x, y, chunk=CHUNK)
-        new, referred = {}, set()
-        for l in flogs:
-            tp, ver = l['topics'], FACTORIES.get(l['address'].lower(), '?')
-            if tp[0] == T_REFERRED and len(tp) >= 3:
-                referred.add(evm.addr_of(tp[1]))
-            elif len(tp) == 4 and (tp[0] == T_LAUNCHED or (ver != 'v3' and int(tp[3], 16) and evm.addr_of(tp[1]).startswith('0xb2'))):
-                new[tp[3].lower()] = {'t': evm.addr_of(tp[1]), 'f': ver, 'b': int(l['blockNumber'], 16)}
-            else:
-                k = ver + ':' + tp[0][:10]
-                diag.setdefault('otherFactoryEvents', {})[k] = diag.get('otherFactoryEvents', {}).get(k, 0) + 1
-        # 2. pool keys for the new pools
-        if new:
-            ids = list(new)
-            for i in range(0, len(ids), ID_BATCH):
-                ilogs, _ = rpc.logs({'address': PM, 'topics': [T_INIT, ids[i:i + ID_BATCH]]}, x, y, chunk=CHUNK)
-                for l in ilogs:
-                    p = new.get(l['topics'][1].lower())
-                    if not p:
-                        continue
-                    c0, c1 = evm.addr_of(l['topics'][2]), evm.addr_of(l['topics'][3])
-                    if p['t'] in (c0, c1):
-                        p['q'] = c1 if p['t'] == c0 else c0
-                        p['s'] = 0 if p['t'] == c0 else 1          # which side the launched coin is on
-            for pid, p in new.items():
-                if 'q' in p:
-                    token_meta(rpc, cache, p['q'])
-                    pools[pid] = p
+        try:
+            # 1. launches and referrals
+            flogs, _ = rpc.logs({'address': list(FACTORIES)}, x, y, chunk=CHUNK)
+            new, referred = {}, set()
+            for l in flogs:
+                tp, ver = l['topics'], FACTORIES.get(l['address'].lower(), '?')
+                if tp[0] == T_REFERRED and len(tp) >= 3:
+                    referred.add(evm.addr_of(tp[1]))
+                elif len(tp) == 4 and (tp[0] == T_LAUNCHED or (ver != 'v3' and int(tp[3], 16) and evm.addr_of(tp[1]).startswith('0xb2'))):
+                    new[tp[3].lower()] = {'t': evm.addr_of(tp[1]), 'f': ver, 'b': int(l['blockNumber'], 16)}
                 else:
-                    diag['launchesWithoutPoolKey'] = diag.get('launchesWithoutPoolKey', 0) + 1
-        for pid, p in pools.items():
-            if p['t'] in referred:
-                p['r'] = 1
-        # 3. swaps in every known pool
-        ids = [pid for pid, p in pools.items() if p['b'] <= y]
-        tx, ty = ts_edge(x), ts_edge(y)
-        agg_days, agg_pd, agg_ph = {}, {}, {}
-        for i in range(0, len(ids), ID_BATCH):
-            slogs, _ = rpc.logs({'address': PM, 'topics': [T_SWAP, ids[i:i + ID_BATCH]]}, x, y, chunk=CHUNK)
-            for l in slogs:
-                pid = l['topics'][1].lower()
-                p = pools[pid]
-                ts = int(l['blockTimestamp'], 16) if l.get('blockTimestamp') else int(tx + (ty - tx) * (int(l['blockNumber'], 16) - x) / max(1, y - x))
-                d = hk.day(ts)
-                qa = evm.i256(l['data'], 1 if p['s'] == 0 else 0)          # quote-side amount; negative = trader paid it in (a buy)
-                fee = min(evm.u256(l['data'], 5), 999999) / 1e6
-                units = abs(qa) / 10 ** token_meta(rpc, cache, p['q'])['dec']
-                fee_units = units * fee if qa < 0 else units * fee / (1 - fee)
-                a = agg_days.setdefault(d, {}).setdefault(p['q'], [0.0, 0.0, 0.0, 0])
-                a[0] += units
-                a[1] += fee_units
-                a[2] += fee_units * (SHARE_REFERRED if p.get('r') else SHARE)
-                a[3] += 1
-                agg_pd.setdefault(d, {})[pid] = agg_pd.get(d, {}).get(pid, 0.0) + units
-                h = int(ts // 3600)
-                if h >= cutoff_hour:
-                    agg_ph.setdefault(str(h), {})[pid] = agg_ph.get(str(h), {}).get(pid, 0.0) + units
-        # commit the chunk
-        for d, qs in agg_days.items():
-            for q, a in qs.items():
-                b = cache['days'].setdefault(d, {}).setdefault(q, [0.0, 0.0, 0.0, 0])
-                for i in range(4):
-                    b[i] += a[i]
-        for src, dst in ((agg_pd, cache['poolDays']), (agg_ph, cache['poolHours'])):
-            for k, m in src.items():
-                t = dst.setdefault(k, {})
-                for pid, u in m.items():
-                    t[pid] = t.get(pid, 0.0) + u
-        cache['scannedTo'] = y
-        x = y + 1
+                    k = ver + ':' + tp[0][:10]
+                    diag.setdefault('otherFactoryEvents', {})[k] = diag.get('otherFactoryEvents', {}).get(k, 0) + 1
+            # 2. pool keys for the new pools
+            if new:
+                ids = list(new)
+                for i in range(0, len(ids), ID_BATCH):
+                    ilogs, _ = rpc.logs({'address': PM, 'topics': [T_INIT, ids[i:i + ID_BATCH]]}, x, y, chunk=CHUNK)
+                    for l in ilogs:
+                        p = new.get(l['topics'][1].lower())
+                        if not p:
+                            continue
+                        c0, c1 = evm.addr_of(l['topics'][2]), evm.addr_of(l['topics'][3])
+                        if p['t'] in (c0, c1):
+                            p['q'] = c1 if p['t'] == c0 else c0
+                            p['s'] = 0 if p['t'] == c0 else 1          # which side the launched coin is on
+                for pid, p in new.items():
+                    if 'q' in p:
+                        token_meta(rpc, cache, p['q'])
+                        pools[pid] = p
+                    else:
+                        diag['launchesWithoutPoolKey'] = diag.get('launchesWithoutPoolKey', 0) + 1
+            for pid, p in pools.items():
+                if p['t'] in referred:
+                    p['r'] = 1
+            # 3. swaps in every known pool
+            ids = [pid for pid, p in pools.items() if p['b'] <= y]
+            tx, ty = ts_edge(x), ts_edge(y)
+            agg_days, agg_pd, agg_ph = {}, {}, {}
+            for i in range(0, len(ids), ID_BATCH):
+                slogs, _ = rpc.logs({'address': PM, 'topics': [T_SWAP, ids[i:i + ID_BATCH]]}, x, y, chunk=CHUNK)
+                for l in slogs:
+                    pid = l['topics'][1].lower()
+                    p = pools[pid]
+                    ts = int(l['blockTimestamp'], 16) if l.get('blockTimestamp') else int(tx + (ty - tx) * (int(l['blockNumber'], 16) - x) / max(1, y - x))
+                    d = hk.day(ts)
+                    qa = evm.i256(l['data'], 1 if p['s'] == 0 else 0)          # quote-side amount; negative = trader paid it in (a buy)
+                    fee = min(evm.u256(l['data'], 5), 999999) / 1e6
+                    units = abs(qa) / 10 ** token_meta(rpc, cache, p['q'])['dec']
+                    fee_units = units * fee if qa < 0 else units * fee / (1 - fee)
+                    a = agg_days.setdefault(d, {}).setdefault(p['q'], [0.0, 0.0, 0.0, 0])
+                    a[0] += units
+                    a[1] += fee_units
+                    a[2] += fee_units * (SHARE_REFERRED if p.get('r') else SHARE)
+                    a[3] += 1
+                    agg_pd.setdefault(d, {})[pid] = agg_pd.get(d, {}).get(pid, 0.0) + units
+                    h = int(ts // 3600)
+                    if h >= cutoff_hour:
+                        agg_ph.setdefault(str(h), {})[pid] = agg_ph.get(str(h), {}).get(pid, 0.0) + units
+            # commit the chunk
+            for d, qs in agg_days.items():
+                for q, a in qs.items():
+                    b = cache['days'].setdefault(d, {}).setdefault(q, [0.0, 0.0, 0.0, 0])
+                    for i in range(4):
+                        b[i] += a[i]
+            for src, dst in ((agg_pd, cache['poolDays']), (agg_ph, cache['poolHours'])):
+                for k, m in src.items():
+                    t = dst.setdefault(k, {})
+                    for pid, u in m.items():
+                        t[pid] = t.get(pid, 0.0) + u
+            cache['scannedTo'] = y
+            x = y + 1
+        except evm.RpcBudget:
+            break                                  # out of time mid-chunk: nothing from this chunk was kept
+        if save:
+            save()
+        print(f'  scanned to {cache["scannedTo"]:,} of {safe:,} ({(cache["scannedTo"] - first) / max(1, safe - first) * 100:.0f}% of this run), '
+              f'{len(pools)} pools, {rpc.calls} calls, {time.time() - t_start:.0f}s', flush=True)
     # keep the per-pool detail small: 9 days and 30 hours
     keep_from = (dt.datetime.fromtimestamp(head_ts, UTC).date() - dt.timedelta(days=9)).isoformat()
     cache['poolDays'] = {d: m for d, m in cache['poolDays'].items() if d >= keep_from}
@@ -341,23 +349,30 @@ def build(cache, complete, head_ts, errors, notes):
     return out
 
 
-def main(budget=480):
+def write(path, obj):
+    tmp = path + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(obj, f, separators=(',', ':'))
+    os.replace(tmp, path)
+
+
+def main(budget=330):
     errors, notes = [], []
     cache = load_cache()
     rpc = evm.Rpc(RPCS)
     complete, head_ts = False, int(time.time())
     try:
         head, head_ts = rpc.head()
-        complete = scan(rpc, cache, head, head_ts, time.time() + budget)
+        rpc.deadline = time.time() + budget
+        complete = scan(rpc, cache, head, head_ts, rpc.deadline, save=lambda: write(CACHE, cache))
+        rpc.deadline = None
     except Exception as e:  # noqa: BLE001
         errors.append(f'scan: {str(e)[:220]}')
+    rpc.deadline = None
     out = build(cache, complete and not errors, head_ts, errors, notes)
     out['rpcCalls'], out['rpcFails'] = rpc.calls, rpc.fails
-    for path, obj in ((CACHE, cache), (OUT, out)):
-        tmp = path + '.tmp'
-        with open(tmp, 'w') as f:
-            json.dump(obj, f, separators=(',', ':'))
-        os.replace(tmp, path)
+    write(CACHE, cache)
+    write(OUT, out)
     print('quadra:', {k: out.get(k) for k in ('scanComplete', 'scannedTo', 'tokensIndexed', 'tradesIndexed', 'launchesByFactory', 'w7', 'w14', 'mcap', 'multiple7', 'keepsPct7', 'feePctOfVolume7', 'errors')},
           'calls', rpc.calls, 'fails', rpc.fails)
     print('  diag', cache['diag'], '| cache bytes', os.path.getsize(CACHE))

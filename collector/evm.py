@@ -51,14 +51,17 @@ def topic(sig):
 # ---------------------------------------------------------------- JSON-RPC
 class Rpc:
     """Tries each endpoint in turn; remembers the one that last worked."""
-    def __init__(self, urls, pause=0.12, timeout=45):
+    def __init__(self, urls, pause=0.12, timeout=25, deadline=None):
         self.urls, self.pause, self.timeout, self.calls, self.fails = list(urls), pause, timeout, 0, {}
+        self.deadline = deadline          # time.time() value after which every call raises RpcBudget
 
     def call(self, method, params, tries=2):
         body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}).encode()
         last = None
         for u in list(self.urls):
             for i in range(tries):
+                if self.deadline and time.time() > self.deadline:
+                    raise RpcBudget('time budget used up')
                 try:
                     self.calls += 1
                     time.sleep(self.pause)
@@ -110,6 +113,8 @@ class Rpc:
             y = min(b, x + size - 1)
             try:
                 got = self.call('eth_getLogs', [dict(flt, fromBlock=hex(x), toBlock=hex(y))]) or []
+            except RpcBudget:
+                raise
             except Exception as e:  # noqa: BLE001
                 if size <= min_chunk:
                     raise RuntimeError(f'eth_getLogs {x}-{y}: {str(e)[:160]}')
@@ -124,6 +129,10 @@ class Rpc:
 
 
 class RpcError(RuntimeError):
+    pass
+
+
+class RpcBudget(RuntimeError):
     pass
 
 
@@ -180,5 +189,6 @@ def blockscout_logs(base, address, topic0, a, b, get=http_json, max_pages=400):
                 new += 1
         if len(rows) < 1000 or not new:
             break
+        time.sleep(0.6)                      # the explorer rate-limits bursts
         x = int(rows[-1]['blockNumber'], 16)
     return out

@@ -54,9 +54,10 @@ jobs:
 
       - name: Fetch dev data (Quadra, from Base)
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 9
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+          PYTHONUNBUFFERED: '1'
         run: python collector/dev_quadra.py
 
       - name: Privacy check (blocks the commit if a key or personal data appears)
