@@ -60,23 +60,48 @@ function header() {
 
 function cards() {
   const end = D.window.end;
+  const open = new Set([...document.querySelectorAll('#cards .pc.open')].map(e => e.id));   // keep what the reader expanded
   $('cards').classList.toggle('by3', D.platforms.length % 3 === 0 && D.platforms.length % 4 !== 0);
-  $('cards').innerHTML = D.platforms.map(p => `<div class="card pc" style="--c:${p.color}">
-<div class="hd">${img(p, 44)}<div><div class="nm">${esc(p.name)}</div><div class="tk">$${esc(p.ticker)} · ${esc(p.chain)}</div></div></div>
-<div class="lab">MARKET CAP</div><div class="big">${short(p.mcap)}</div>
-<div class="rows">
-<div class="row"><span>7d revenue</span><b>${short(p.rev7)}</b></div>
-<div class="row"><span>Annualized revenue</span><b>${short(p.rev7 * 52)}</b></div>
-<div class="row"><span>${dS(end)} revenue</span><b>${short(p.latest)}</b></div>
-<div class="row"><span>Today so far${p.today && p.today.estimate ? ' (est.)' : ''}</span><b title="${esc(p.today ? p.today.how : 'Not reported intraday')}">${p.today ? short(p.today.usd) : 'n/a'}</b></div>
-<div class="row"><span>Multiple w/o $${esc(p.ticker)}${p.tokenShare && !p.tokenShare.exact ? ' (est.)' : ''}</span><b title="${esc(p.tokenShare ? p.tokenShare.how : '')}">${mult(p.multipleEx)}</b></div>
-<div class="row"><span>Multiple with $${esc(p.ticker)} trading</span><b>${mult(p.multiple)}</b></div>
-<div class="row"><span>$${esc(p.ticker)} share of ${p.tokenShare ? esc(p.tokenShare.basis === 'volume' ? 'pad volume' : p.tokenShare.basis === 'fees' ? 'fee income' : 'revenue') : 'trading'}</span><b title="${esc(p.tokenShare ? p.tokenShare.how : 'Not measurable from what this pad publishes')}">${p.tokenShare ? (p.tokenShare.pct * 100).toFixed(1) + '%' : 'n/a'}</b></div>
+  const row = (label, value, tip) => `<div class="row"><span>${label}</span><b${tip ? ` title="${esc(tip)}"` : ''}>${value}</b></div>`;
+  $('padnav').innerHTML = D.platforms.map(p => `<a href="#pad-${esc(p.id)}" data-pad="${esc(p.id)}" style="--c:${p.color}">${img(p, 20)}${esc(p.name)}</a>`).join('');
+  $('cards').innerHTML = D.platforms.map(p => {
+    const t = p.tokenShare, tk = '$' + esc(p.ticker), ex = p.multipleEx != null;
+    const basis = t ? (t.basis === 'volume' ? 'pad volume' : t.basis === 'fees' ? 'fee income' : 'revenue') : 'trading';
+    return `<div class="card pc${open.has('pad-' + p.id) ? ' open' : ''}" id="pad-${esc(p.id)}" style="--c:${p.color}">
+<div class="hd">${img(p, 44)}<div><div class="nm">${esc(p.name)}</div><div class="tk">${tk} · ${esc(p.chain)}</div></div><div class="mc"><b>${short(p.mcap)}</b><span>market cap</span></div></div>
+<div class="hl">
+<div><span>7-DAY REVENUE</span><b>${short(p.rev7)}</b><i>${p.wow == null ? '&nbsp;' : (p.wow >= 0 ? '+' : '') + (p.wow * 100).toFixed(0) + '% vs prior 7d'}</i></div>
+<div><span>MCAP / YEARLY REV</span><b title="${esc(t ? t.how : '')}">${mult(ex ? p.multipleEx : p.multiple)}</b><i>${ex ? 'w/o ' + tk + (t && !t.exact ? ' · est.' : '') : 'with ' + tk}</i></div>
+</div>
+<button type="button" class="xp" aria-expanded="${open.has('pad-' + p.id)}"><span class="x1">All stats</span><span class="x2">Fewer stats</span></button>
+<div class="det">
+<div class="grp">Revenue</div>
+${row('Annualized (7 days × 52)', short(p.rev7 * 52))}
+${row(dS(end) + ' revenue', short(p.latest))}
+${row('Today so far' + (p.today && p.today.estimate ? ' (est.)' : ''), p.today ? short(p.today.usd) : 'n/a', p.today ? p.today.how : 'Not reported intraday')}
 <div class="row"><span>Week over week</span>${chg(p.wow)}</div>
-<div class="row"><span>Price, 7 days</span><b>${pc(p.priceChg && p.priceChg['7d'])}</b></div>
-<div class="row"><span>Supply burned</span><b>${burnTxt(p)}</b></div>
-</div>${buyLink(p)}</div>`).join('');
+<div class="grp">Valuation</div>
+${row('Multiple w/o ' + tk + (t && !t.exact ? ' (est.)' : ''), mult(p.multipleEx), t ? t.how : '')}
+${row('Multiple with ' + tk + ' trading', mult(p.multiple))}
+${row(tk + ' share of ' + basis, t ? (t.pct * 100).toFixed(1) + '%' : 'n/a', t ? t.how : 'Not measurable from what this pad publishes')}
+${row('Price, 7 days', pc(p.priceChg && p.priceChg['7d']))}
+<div class="grp">Supply</div>
+${row('Burned', burnTxt(p))}
+</div>${buyLink(p)}</div>`; }).join('');
 }
+document.addEventListener('click', e => {
+  const b = e.target.closest('.pc .xp');
+  if (b) { const c = b.closest('.pc'); b.setAttribute('aria-expanded', c.classList.toggle('open')); return; }
+  const a = e.target.closest('#padnav a');
+  if (a) {                                   // jump to that pad's card and open it
+    e.preventDefault();
+    const c = document.getElementById('pad-' + a.dataset.pad);
+    if (!c) return;
+    c.classList.add('open'); c.querySelector('.xp').setAttribute('aria-expanded', 'true');
+    c.scrollIntoView({behavior: 'smooth', block: 'start'});
+    c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash');
+  }
+});
 
 function bars() {
   D.platforms.forEach(p => { p.burnShare = p.burn && p.burn.share != null ? p.burn.share : null; });
