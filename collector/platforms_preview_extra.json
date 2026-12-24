@@ -20,6 +20,12 @@
    },
    "today": {
     "type": "source"
+   },
+   "burn": {
+    "type": "hookit"
+   },
+   "tokenShare": {
+    "type": "devfile"
    }
   },
   {
@@ -45,6 +51,10 @@
    },
    "tokenShare": {
     "type": "devfile"
+   },
+   "burn": {
+    "type": "quadra",
+    "initialSupply": 1000000000
    }
   }
  ]

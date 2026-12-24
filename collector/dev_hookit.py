@@ -245,6 +245,23 @@ def main():
         out['tradesIndexed'] = st.get('tradesIndexed')
         out['tokensIndexed'] = st.get('tokensIndexed')
     out['daily'] = daily
+
+    # --- how much of the pad's volume is trading of $HKT itself (hourly candles of its ETH pool, same ETH prices as above)
+    try:
+        cs = collect.get(IDX + f'/v1/tokens/{HKT}/candles?interval=1h&limit=1000').get('candles') or []
+        if len(cs) < 24:
+            raise RuntimeError('too few candles')
+        eth, own = prices.get(ZERO) or {}, {}
+        for c in cs:
+            own[day(c['t'])] = own.get(day(c['t']), 0.0) + int(c['vQuote']) / 1e18
+        first = day(min(c['t'] for c in cs) + 86399)          # first UTC day the candles cover in full
+        for r in daily:
+            px = px_on(eth, r['d'])
+            if r['d'] >= first and px is not None:
+                r['ownTokenVolUsd'] = round(own.get(r['d'], 0.0) * px, 2)
+        out['ownTokenFrom'] = first
+    except Exception as e:  # noqa: BLE001
+        out['notes'].append(f'HKT own-token volume: {str(e)[:120]}')
     if unpriced:
         out['checks'].append({'check': 'Unpriced quote assets', 'status': 'warn',
                               'detail': 'No price found for: ' + ', '.join(f'{a} ({v:,.2f} units)' for a, v in unpriced.items())})

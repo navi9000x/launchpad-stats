@@ -291,8 +291,24 @@ def burn_montra():
     return int(j['burnedTotal']) / 10 ** int(j['token']['decimals'])
 
 
-BURN_SITE = {'etchy': 'etchy.fun', 'stonkfun': 'stonkfun.xyz', 'pons': 'ponsfamily.com', 'montra': 'montramarkets.xyz'}
-BURNS = {'etchy': burn_etchy, 'stonkfun': burn_stonkfun, 'pons': burn_pons, 'montra': burn_montra}
+def burn_hookit():
+    return float(get('https://www.hookit.fun/api/protocol-stats')['burnedTokens'])
+
+
+def burn_quadra():
+    """$QUADRA sent to the dead address on Base (burned coins stay in total supply; this is the figure quadracomputer.xyz/revenue shows)."""
+    import evm
+    rpc = evm.Rpc(['https://mainnet.base.org', 'https://base-rpc.publicnode.com', 'https://base.gateway.tenderly.co', 'https://base.drpc.org'])
+    raw = rpc.call('eth_call', [{'to': '0xB200000000000000000000bdb78b7B145fB15d7F', 'data': '0x70a08231' + '0' * 60 + 'dead'}, 'latest'])
+    v = int(raw, 16) / 1e18
+    if not 0 < v < 1e9:
+        raise RuntimeError('quadra burn out of range')
+    return v
+
+
+BURN_SITE = {'etchy': 'etchy.fun', 'stonkfun': 'stonkfun.xyz', 'pons': 'ponsfamily.com', 'montra': 'montramarkets.xyz',
+             'hookit': 'hookit.fun/stats', 'quadra': 'the dead address on Base'}
+BURNS = {'etchy': burn_etchy, 'stonkfun': burn_stonkfun, 'pons': burn_pons, 'montra': burn_montra, 'hookit': burn_hookit, 'quadra': burn_quadra}
 
 
 # ---------------------------------------------------------------- series helpers
@@ -752,6 +768,9 @@ def token_share(p, x, top, win):
     if t == 'devfile':
         j = json.load(open(os.path.join(ROOT, 'site', 'data', p['revenue']['file'])))
         days = {r['d']: r for r in j['daily']}
+        if all(d in days and days[d].get('ownTokenVolUsd') is not None and days[d].get('volumeUsd') for d in win):
+            own, pad7 = sum(days[d]['ownTokenVolUsd'] for d in win), sum(days[d]['volumeUsd'] for d in win)
+            return ok(own / pad7, 'volume', False, f"{tick} traded ${own:,.0f} of the pad's ${pad7:,.0f} volume in the window ({p['revenue']['site']} indexer). Revenue is assumed to follow volume.")
         if any(d not in days or days[d].get('ownTokenUsd') is None for d in win) or not x['rev7']:
             return None
         own = sum(days[d]['ownTokenUsd'] for d in win)

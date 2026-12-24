@@ -408,6 +408,10 @@ assert collect.token_share(P('pons'), {'rev7': 100.0}, {'coins': [{'platform': T
 _f = _os.path.join(collect.ROOT, 'site', 'data', 'dev_test.json')
 _json.dump({'daily': [{'d': W[0], 'ownTokenUsd': 30.0}, {'d': W[1], 'ownTokenUsd': 46.0}]}, open(_f, 'w'))
 ts = collect.token_share(P('devfile'), {'rev7': 100.0}, {}, W); assert ts['pct'] == .76 and ts['exact'] is True and ts['basis'] == 'revenue'
+_json.dump({'daily': [{'d': W[0], 'ownTokenVolUsd': 200.0, 'volumeUsd': 1000.0}, {'d': W[1], 'ownTokenVolUsd': 80.0, 'volumeUsd': 1000.0}]}, open(_f, 'w'))
+ts = collect.token_share(P('devfile'), {'rev7': 100.0}, {}, W); assert ts['pct'] == .14 and ts['basis'] == 'volume' and ts['exact'] is False
+_json.dump({'daily': [{'d': W[0], 'ownTokenVolUsd': 200.0, 'volumeUsd': 1000.0}, {'d': W[1], 'volumeUsd': 1000.0}]}, open(_f, 'w'))
+assert collect.token_share(P('devfile'), {'rev7': 100.0}, {}, W) is None                      # a day not covered: no figure
 _os.remove(_f)
 assert collect.token_share({'ticker': 'T'}, {'rev7': 1.0}, {}, W) is None
 collect._cache.pop('stonk_daily', None); collect._cache.pop('pons', None)
