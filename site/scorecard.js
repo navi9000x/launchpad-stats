@@ -111,18 +111,20 @@ document.addEventListener('click', e => {
 function bars() {
   D.platforms.forEach(p => { p.burnShare = p.burn && p.burn.share != null ? p.burn.share : null; });
   D.platforms.forEach(p => { p.tokenPct = p.tokenShare ? p.tokenShare.pct : null; });
-  const panel = (title, cap, key, fmt) => {
-    const rows = [...D.platforms].filter(p => p[key] != null).sort((a, b) => b[key] - a[key]);
+  // dir 'low': a smaller number is better, so the smallest is listed first. 'high': the largest first. '' = no better or worse.
+  const panel = (title, cap, key, fmt, dir = '', why = '') => {
+    const rows = [...D.platforms].filter(p => p[key] != null).sort((a, b) => dir === 'low' ? a[key] - b[key] : b[key] - a[key]);
+    const tag = dir ? `<div class="dir ${dir}">${dir === 'low' ? '&#9660; Lower is better' : '&#9650; Higher is better'}${why ? '<span>' + why + '</span>' : ''}</div>` : '';
     const mx = Math.max(...rows.map(p => p[key]));
-    return `<div class="card bp" data-name="${esc(title)}"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><h2>${title}</h2><button type="button" class="dlb dl-panel" aria-label="Download ${esc(title)} as PNG">PNG</button></div><div class="cap">${cap}</div>` + rows.map(p =>
+    return `<div class="card bp" data-name="${esc(title)}"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><h2>${title}</h2><button type="button" class="dlb dl-panel" aria-label="Download ${esc(title)} as PNG">PNG</button></div><div class="cap">${cap}</div>${tag}` + rows.map(p =>
       `<div class="bl">${img(p, 22)}<span>${esc(p.name)}</span><div class="track"><div class="fill" style="width:${Math.max(p[key] / mx * 100, 1.5).toFixed(2)}%;background:${p.color}"></div></div><b>${fmt(p[key])}</b></div>`).join('') + '</div>';
   };
   $('bars').innerHTML =
     panel('Market cap', 'Token market cap (circulating), USD', 'mcap', short) +
-    panel('7-day revenue', "The platform's own cut of trading fees, USD", 'rev7', short) +
-    panel('Market cap / yearly revenue, without platform token trading', "7-day revenue × 52. Lower means more revenue per dollar of market cap. Leaves out revenue from trading the pad's own token. Estimated unless the pad publishes revenue per coin", 'multipleEx', mult) +
-    panel('Multiple with platform token trading', '7-day revenue × 52. Lower means more revenue per dollar of market cap', 'multiple', mult) +
-    panel('Platform token share of launchpad activity', "Share of the launchpad's own fee-paying volume, fee income or revenue that comes from its token. Trading of the token on other exchanges pays the launchpad nothing and is not counted", 'tokenPct', x => (x * 100).toFixed(1) + '%') +
+    panel('7-day revenue', "The platform's own cut of trading fees, USD", 'rev7', short, 'high') +
+    panel('Market cap / yearly revenue, without platform token trading', "Market cap ÷ (7-day revenue × 52), leaving out revenue from trading the pad's own token. Estimated unless the pad publishes revenue per coin", 'multipleEx', mult, 'low', 'More revenue for each dollar of market cap: a cheaper valuation') +
+    panel('Multiple with platform token trading', 'Market cap ÷ (7-day revenue × 52), all revenue counted', 'multiple', mult, 'low', 'More revenue for each dollar of market cap: a cheaper valuation') +
+    panel('Platform token share of launchpad activity', "Share of the launchpad's own fee-paying volume, fee income or revenue that comes from its token. Trading of the token on other exchanges pays the launchpad nothing and is not counted", 'tokenPct', x => (x * 100).toFixed(1) + '%', 'low', 'Less of the business depends on trading the pad\'s own token') +
     panel('Supply burned', 'Share of all tokens ever issued that has been burned', 'burnShare', x => (x * 100).toFixed(1) + '%');
 }
 
