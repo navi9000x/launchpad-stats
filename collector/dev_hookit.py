@@ -323,7 +323,7 @@ def main():
                 continue
             if addr and v > 0:
                 rows.append({'address': addr, 'symbol': t.get('ticker') or t.get('symbol') or '', 'volume24hUsd': round(v, 2),
-                             'name': t.get('name') or '', 'image': t.get('image') if str(t.get('image') or '').startswith('https://') else '',
+                             'name': t.get('name') or '', 'image': (lambda u: u if u.startswith(('https://', 'ipfs://')) else ('https://www.hookit.fun' + u if u.startswith('/') else ''))(str(t.get('image') or '')),
                              'mcap': collect.num(t.get('marketCap')), 'quote': (t.get('quoteAddress') or '').lower(), 'quoteUsd': qu})
         rows.sort(key=lambda r: -r['volume24hUsd'])
         out['launchesVolume24hUsd'] = round(sum(r['volume24hUsd'] for r in rows), 2)

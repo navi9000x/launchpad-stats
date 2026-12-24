@@ -472,6 +472,7 @@ COIN_SRC = {'etchy': 'etchy.fun (hourly candles)', 'stonkfun': 'stonkfun.xyz poo
 SOL_RPC = 'https://solana-rpc.publicnode.com'
 DEX_CHAIN = {'solana': 'solana', 'robinhood': 'robinhood', 'elysium': 'elysium', 'ink': 'ink', 'base': 'base'}
 CG_PLATFORM = {'solana': 'solana', 'robinhood': 'robinhood', 'elysium': 'elysium-kinetiq', 'ink': 'ink', 'base': 'base'}
+LOGO_V = 3              # bump when a new logo source is added, so coins without a logo are looked up again
 LOGO_RETRY_H = 24       # a coin with no logo found is retried at most once a day
 LOGO_KEEP_DAYS = 60     # logo files unused this long are removed
 
@@ -519,6 +520,46 @@ def onchain_solana_image(mint):
     return ipfs_http(json.loads(body.decode('utf-8', 'replace')).get('image') or '')
 
 
+EVM_RPCS = {'base': ['https://mainnet.base.org', 'https://base-rpc.publicnode.com', 'https://base.gateway.tenderly.co'],
+            'ink': ['https://rpc-gel.inkonchain.com', 'https://rpc-qnd.inkonchain.com']}
+
+
+def meta_image(uri):
+    """The image named in a token's metadata. `uri` is a data: URI holding JSON, or a link (https or ipfs) to JSON."""
+    import base64
+    uri = (uri or '').strip()
+    if uri.startswith('data:'):
+        head, _, body = uri.partition(',')
+        raw = base64.b64decode(body + '=' * (-len(body) % 4)) if ';base64' in head else urllib.parse.unquote(body).encode()
+    else:
+        link = ipfs_http(uri)
+        if not link:
+            return ''
+        _, raw = fetch_bytes(link, 200_000, 'application/json')
+    j = json.loads(raw.decode('utf-8', 'replace'))
+    img = j.get('image') or j.get('image_url') or j.get('logo') or ''
+    return img if isinstance(img, str) else ''
+
+
+def onchain_evm_image(chain, address):
+    """Logo from the coin's own contract: contractURI() (ERC-7572), then tokenURI-style uri()."""
+    import evm
+    rpc = evm.Rpc(EVM_RPCS[chain], pause=0.25, timeout=15)
+    for sel in ('0xe8a3d485',):                       # contractURI()
+        try:
+            raw = rpc.call('eth_call', [{'to': address, 'data': sel}, 'latest'], tries=1)
+            if not raw or len(raw) < 130:
+                continue
+            n = evm.u256(raw, 1)
+            uri = bytes.fromhex(raw[2 + 128:2 + 128 + 2 * n]).decode('utf-8', 'replace')
+            img = meta_image(uri)
+            if img:
+                return img
+        except Exception:  # noqa: BLE001
+            continue
+    return ''
+
+
 def dexscreener_image(address):
     j = get('https://api.dexscreener.com/latest/dex/tokens/' + address, tries=1)
     for x in j.get('pairs') or []:
@@ -549,10 +590,10 @@ def coin_image(cid, url, chain=None, address=None, logos=None, today=None):
         if os.path.exists(os.path.join(COIN_IMG_DIR, base + ext)):
             ent['used'] = today
             return f'coins/{base}{ext}'
-    if ent.get('tried') and chain in ('ink', 'base') and not ent.get('dex'):
-        ent.pop('tried')                 # looked up before DexScreener covered this chain here: try again now
-    if chain in ('ink', 'base'):
-        ent['dex'] = 1
+    if ent.get('tried') and chain in EVM_RPCS and ent.get('v') != LOGO_V:
+        ent.pop('tried')                 # looked up before this chain's sources were added: try again now
+    if chain in EVM_RPCS:
+        ent['v'] = LOGO_V
     if ent.get('tried'):
         last = dt.datetime.fromisoformat(ent['tried'])
         if (dt.datetime.now(dt.timezone.utc) - last).total_seconds() < LOGO_RETRY_H * 3600:
@@ -562,6 +603,8 @@ def coin_image(cid, url, chain=None, address=None, logos=None, today=None):
     if chain == 'solana' and address:
         sources.append(('onchain', lambda: onchain_solana_image(address)))
     sources.append(('launchpad', lambda: url or ''))
+    if address and chain in EVM_RPCS:
+        sources.append(('onchain', lambda: onchain_evm_image(chain, address)))
     if address and chain in DEX_CHAIN:
         sources.append(('dexscreener', lambda: dexscreener_image(address)))
         sources.append(('coingecko', lambda: coingecko_image(chain, address)))

@@ -454,4 +454,13 @@ _rows = collect.coins_devfile({'id': 'zz', 'revenue': {'file': 'dev_test.json'},
 assert len(_rows) == 1 and _rows[0]['platform'] and _rows[0]['v7'] == 900.0 and collect._DEVPAD['zz'] == (1000.0, 5000.0)
 _os.remove(_f2)
 print('PASS: top coins for file-based pads; partial 7-day sums')
+
+import urllib.parse
+# logos from on-chain metadata: a base64 data URI, a plain data URI, and an ipfs image link
+import base64 as _b64
+_meta = _json.dumps({'name': 'x', 'image': 'ipfs://bafyabc/logo.png'})
+assert collect.meta_image('data:application/json;base64,' + _b64.b64encode(_meta.encode()).decode()) == 'ipfs://bafyabc/logo.png'
+assert collect.meta_image('data:application/json,' + urllib.parse.quote(_json.dumps({'image': 'https://x.test/a.png'}))) == 'https://x.test/a.png'
+assert collect.ipfs_http('ipfs://bafyabc/logo.png') == 'https://ipfs.io/ipfs/bafyabc/logo.png' and collect.meta_image('ftp://nope') == ''
+print('PASS: on-chain logo metadata')
 print('ALL TESTS PASSED')
