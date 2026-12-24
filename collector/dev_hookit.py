@@ -14,7 +14,7 @@ Sources
 
 Standard library only. API keys come from the environment and are never written out.
 """
-import json, os, sys, time, datetime as dt, urllib.request
+import json, os, sys, time, datetime as dt, urllib.request, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import collect  # reuse get(), cg()
@@ -58,6 +58,14 @@ def cg_history(cid):
     for t, p in o.get('prices') or []:
         out[day(t / 1000)] = float(p)   # 00:00 UTC point = previous day's close; close enough for daily volume
     return out
+
+
+def cg_search(sym):
+    """CoinGecko id for a symbol (exact symbol match, highest market cap rank)."""
+    r = collect.cg('/search?query=' + urllib.parse.quote(sym)).get('coins') or []
+    hits = [c for c in r if (c.get('symbol') or '').upper() == sym.upper()]
+    hits.sort(key=lambda c: c.get('market_cap_rank') or 10 ** 9)
+    return hits[0]['id'] if hits else None
 
 
 def gt_info(addrs):
@@ -112,13 +120,13 @@ def price_history(addr, cache, today, info):
     Returns (closes, source, note). Cached per asset for a day."""
     key = addr.lower()
     c = cache.get(key) or {}
-    if c.get('v') == 2 and c.get('fetched') == today and c.get('closes'):
+    if c.get('v') == 3 and c.get('fetched') == today and c.get('closes'):
         return c['closes'], c.get('source'), None
     meta = info.get(WETH if key == ZERO else key) or {}
     sym = (meta.get('symbol') or '').upper()
     tried = []
     def keep(closes, src):
-        cache[key] = {'v': 2, 'fetched': today, 'source': src, 'symbol': sym, 'closes': closes}
+        cache[key] = {'v': 3, 'fetched': today, 'source': src, 'symbol': sym, 'closes': closes}
         return closes, src, None
     # 1. ETH: CoinGecko history
     if key in (ZERO, WETH) or sym in ('ETH', 'WETH'):
@@ -136,6 +144,14 @@ def price_history(addr, cache, today, info):
             return keep(cg_history(meta['cg']), f'CoinGecko {meta["cg"]}')
         except Exception as e:  # noqa: BLE001
             tried.append(f'coingecko {meta["cg"]}: {e}')
+    # 3b. Wrapped xStocks (wAMZNx -> AMZNx): CoinGecko tracks the underlying xStock with full daily history
+    if sym.startswith('W') and sym.endswith('X') and len(sym) > 3:
+        try:
+            cid = cg_search(sym[1:-1] + 'x')
+            if cid:
+                return keep(cg_history(cid), f'CoinGecko {cid} (underlying of {sym})')
+        except Exception as e:  # noqa: BLE001
+            tried.append(f'coingecko search: {e}')
     # 4. GeckoTerminal daily candles from its deepest Ink pool
     try:
         closes, pool = gt_closes(WETH if key == ZERO else key)
@@ -153,7 +169,7 @@ def price_history(addr, cache, today, info):
         px, src = float(meta['price']), 'GeckoTerminal spot price, last 7 days only'
     if px:
         days = {(dt.date.fromisoformat(today) - dt.timedelta(days=i)).isoformat(): px for i in range(8)}
-        cache[key] = {'v': 2, 'fetched': today, 'source': src, 'symbol': sym, 'closes': days, 'estimate': True}
+        cache[key] = {'v': 3, 'fetched': today, 'source': src, 'symbol': sym, 'closes': days, 'estimate': True}
         return days, src, None
     if c.get('closes'):
         return c['closes'], c.get('source'), 'using cached prices (' + '; '.join(tried) + ')'
@@ -161,11 +177,11 @@ def price_history(addr, cache, today, info):
 
 
 def px_on(closes, d):
-    """Close on day d, else the nearest earlier close within 3 days."""
+    """Close on day d, else the nearest earlier close within 7 days (thin pools skip days)."""
     if d in closes:
         return closes[d]
     t = dt.date.fromisoformat(d)
-    for i in range(1, 4):
+    for i in range(1, 8):
         k = (t - dt.timedelta(days=i)).isoformat()
         if k in closes:
             return closes[k]
@@ -289,10 +305,9 @@ def main():
             except (TypeError, ValueError):
                 continue
             if addr and v > 0:
-                rows.append({'address': addr, 'symbol': t.get('ticker') or t.get('symbol') or '', 'volume24h': v, 'quoteUsd': qu,
-                             'quote': (t.get('quoteAddress') or '').lower(), 'volume24hTimesQuoteUsd': round(v * qu, 2) if qu else None})
-        # rank by the USD reading if available, else raw
-        rows.sort(key=lambda r: -(r['volume24hTimesQuoteUsd'] or r['volume24h']))
+                rows.append({'address': addr, 'symbol': t.get('ticker') or t.get('symbol') or '', 'volume24hUsd': round(v, 2)})
+        rows.sort(key=lambda r: -r['volume24hUsd'])
+        out['launchesVolume24hUsd'] = round(sum(r['volume24hUsd'] for r in rows), 2)
         out['topCoins'] = rows[:10]
         out['launchesSample'] = sorted((L or [{}])[0].keys()) if L else []
         if rows:
@@ -301,6 +316,12 @@ def main():
                 vs = [float((p.get('volume') or {}).get('h24') or 0) for p in dp
                       if (p.get('baseToken') or {}).get('address', '').lower() == c['address']]
                 c['dexscreener24hUsd'] = round(sum(vs), 2) if vs else None
+            both = [c for c in out['topCoins'] if c.get('dexscreener24hUsd')]
+            if both:
+                h, d = sum(c['volume24hUsd'] for c in both), sum(c['dexscreener24hUsd'] for c in both)
+                diff = abs(h - d) / d
+                out['checks'].append({'check': 'Coin volumes vs DexScreener', 'status': 'ok' if diff < 0.1 else 'warn',
+                                      'detail': f'Top {len(both)} coins, last 24h: HOOKIT ${h:,.0f} vs DexScreener ${d:,.0f} ({diff:.1%} apart).'})
     except Exception as e:  # noqa: BLE001
         out['errors'].append(f'launches: {e}')
 

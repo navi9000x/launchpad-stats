@@ -75,8 +75,10 @@ Promise.all([fetch('data/dev.json?t=' + Date.now(), {cache: 'no-store'}).then(r 
     options: {maintainAspectRatio: false, animation: false, plugins: {legend: {display: false}},
       scales: {x: {ticks: {color: '#A1A1AA'}, grid: {display: false}}, y: {ticks: {color: '#A1A1AA', callback: v => usd(v)}, grid: {color: '#34343A'}}}}});
   $('checks').innerHTML = (H.checks || []).map(c => `<div style="margin:6px 0"><b class="${c.status === 'ok' ? 'ok' : c.status === 'warn' ? 'warn' : 'bad'}">${esc(c.status)}</b> ${esc(c.check)}: <span class="cap">${esc(c.detail)}</span></div>`).join('') || 'None';
-  $('top').innerHTML = '<tr><th>Coin</th><th>HOOKIT volume24h (raw)</th><th>× quote price</th><th>DexScreener 24h</th></tr>' + (H.topCoins || []).map(c =>
-    `<tr><td>${esc(c.symbol)} <span class="cap">${esc(c.address.slice(0, 8))}…</span></td><td>${(c.volume24h ?? 0).toLocaleString(undefined, {maximumFractionDigits: 2})}</td><td>${usd(c.volume24hTimesQuoteUsd)}</td><td>${usd(c.dexscreener24hUsd)}</td></tr>`).join('');
+  $('top').innerHTML = '<tr><th>Coin</th><th>HOOKIT 24h</th><th>DexScreener 24h</th><th>Diff</th></tr>' + (H.topCoins || []).map(c => {
+    const d = c.dexscreener24hUsd ? (c.volume24hUsd - c.dexscreener24hUsd) / c.dexscreener24hUsd : null;
+    return `<tr><td>${esc(c.symbol)} <span class="cap">${esc(c.address.slice(0, 8))}…</span></td><td>${usd(c.volume24hUsd)}</td><td>${usd(c.dexscreener24hUsd)}</td><td class="${d == null ? '' : Math.abs(d) < 0.15 ? 'ok' : 'warn'}">${d == null ? 'n/a' : (d > 0 ? '+' : '') + (d * 100).toFixed(1) + '%'}</td></tr>`;
+  }).join('');
   $('src').innerHTML = '<tr><th>Quote asset</th><th>Price source</th></tr>' + Object.entries(H.quoteSources || {}).map(([a, q]) =>
     `<tr><td>${esc(q.symbol || '?')} <span class="cap">${esc(a.slice(0, 8))}…</span></td><td class="${q.source ? (q.estimate ? 'warn' : '') : 'bad'}">${esc(q.source || 'no price')}</td></tr>`).join('');
   $('days').innerHTML = '<tr><th>Day (UTC)</th><th>Volume</th><th>Revenue</th><th>Trades</th><th>Unpriced</th></tr>' +
