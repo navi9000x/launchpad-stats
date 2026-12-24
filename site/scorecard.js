@@ -66,7 +66,8 @@ function cards() {
   $('padnav').innerHTML = D.platforms.map(p => `<a href="#pad-${esc(p.id)}" data-pad="${esc(p.id)}" style="--c:${p.color}">${img(p, 20)}${esc(p.name)}</a>`).join('');
   $('cards').innerHTML = D.platforms.map(p => {
     const t = p.tokenShare, tk = '$' + esc(p.ticker), ex = p.multipleEx != null;
-    const basis = t ? (t.basis === 'volume' ? 'pad volume' : t.basis === 'fees' ? 'fee income' : 'revenue') : 'trading';
+    const basis = t ? (t.basis === 'volume' ? 'launchpad volume' : t.basis === 'fees' ? 'launchpad fee income' : 'launchpad revenue') : 'launchpad trading';
+    const off = t && t.all24 > 0 && t.pool24 != null ? Math.max(0, 1 - t.pool24 / t.all24) : null;
     return `<div class="card pc${open.has('pad-' + p.id) ? ' open' : ''}" id="pad-${esc(p.id)}" style="--c:${p.color}">
 <div class="hd">${img(p, 44)}<div><div class="nm">${esc(p.name)}</div><div class="tk">${tk} · ${esc(p.chain)}</div></div><div class="mc"><b>${short(p.mcap)}</b><span>market cap</span></div></div>
 <div class="hl">
@@ -84,6 +85,7 @@ ${row('Today so far' + (p.today && p.today.estimate ? ' (est.)' : ''), p.today ?
 ${row('Multiple w/o ' + tk + (t && !t.exact ? ' (est.)' : ''), mult(p.multipleEx), t ? t.how : '')}
 ${row('Multiple with ' + tk + ' trading', mult(p.multiple))}
 ${row(tk + ' share of ' + basis, t ? (t.pct * 100).toFixed(1) + '%' : 'n/a', t ? t.how : 'Not measurable from what this pad publishes')}
+${off != null ? row(tk + ' traded on other exchanges', (off * 100).toFixed(0) + '% · ' + short(t.all24 - t.pool24) + '/day', 'Trading of ' + '$' + p.ticker + ' on exchanges that pay the launchpad no fee. It is not part of the launchpad\'s volume or revenue, so it is left out of the share above. Last 24 hours, DexScreener.') : ''}
 ${row('Price, 7 days', pc(p.priceChg && p.priceChg['7d']))}
 <div class="grp">Supply</div>
 ${row('Burned', burnTxt(p))}
@@ -117,7 +119,7 @@ function bars() {
     panel('7-day revenue', "The platform's own cut of trading fees, USD", 'rev7', short) +
     panel('Market cap / yearly revenue, without platform token trading', "7-day revenue × 52. Lower means more revenue per dollar of market cap. Leaves out revenue from trading the pad's own token. Estimated unless the pad publishes revenue per coin", 'multipleEx', mult) +
     panel('Multiple with platform token trading', '7-day revenue × 52. Lower means more revenue per dollar of market cap', 'multiple', mult) +
-    panel('Platform token share', "How much of the pad's activity is trading of its own token (volume, fee income or revenue, whichever the pad publishes)", 'tokenPct', x => (x * 100).toFixed(1) + '%') +
+    panel('Platform token share of launchpad activity', "Share of the launchpad's own fee-paying volume, fee income or revenue that comes from its token. Trading of the token on other exchanges pays the launchpad nothing and is not counted", 'tokenPct', x => (x * 100).toFixed(1) + '%') +
     panel('Supply burned', 'Share of all tokens ever issued that has been burned', 'burnShare', x => (x * 100).toFixed(1) + '%');
 }
 
@@ -309,7 +311,7 @@ function meth() {
 <p><b>Days</b> are UTC. The 7-day window ends on the latest day that every launchpad has reported, so every launchpad always covers the same days. Sources can revise their latest days slightly as fees are claimed and priced.</p>
 <p><b>Market cap</b> is CoinGecko's circulating market cap, updated hourly. Each one is cross-checked against DexScreener's pool prices. History charts use each day's close at 00:00 UTC.</p>
 <p><b>Mcap / yearly revenue</b> is market cap ÷ (7-day revenue × 52). It is a snapshot of one week's pace, not a forecast. A lower number means more revenue per dollar of market cap.</p>
-<p><b>Platform token share</b> is how much of a pad's activity over the 7-day window is trading of its own token rather than coins launched on it. Pads publish different things, so the basis is named on each card: share of revenue (exact, where revenue per coin is published), share of fee income, or share of trading volume. <b>Multiple without platform token trading</b> is the same market cap ÷ yearly revenue with that share of revenue left out. It is exact only on a revenue basis; elsewhere it assumes revenue follows volume and is marked est. Hover a figure to see the numbers behind it. n/a means the pad does not publish enough to measure it.</p>
+<p><b>Platform token share</b> is how much of a launchpad's own fee-paying activity over the 7-day window is trading of its token rather than coins launched on it. It counts only the token's pool on the launchpad. Most platform tokens also trade on other exchanges, often far more than on the launchpad itself, but those exchanges keep their own fees and pay the launchpad nothing, so that trading is not part of the launchpad's volume or revenue and is left out. Example: $PONS trades millions of dollars a day across Robinhood Chain, yet only its launchpad pool, a small part of that, earns PONS a fee. Each card shows how much of the token's trading is on other exchanges, and the data checks confirm the launchpad pool's volume against DexScreener every hour. Pads publish different things, so the basis is named on each card: share of revenue (exact, where revenue per coin is published), share of fee income, or share of trading volume. <b>Multiple without platform token trading</b> is the same market cap ÷ yearly revenue with that share of revenue left out. It is exact only on a revenue basis; elsewhere it assumes revenue follows volume and is marked est. Hover a figure to see the numbers behind it. n/a means the pad does not publish enough to measure it.</p>
 <p><b>Supply burned</b> is each project's own all-time count of its token burned, through buybacks and other burns: ${D.platforms.filter(p => p.burn).map(p => `$${esc(p.ticker)} ${tok(p.burn.tokens)}${p.burn.usd ? ' (' + short(p.burn.usd) + ' at today\'s price)' : ''}`).join(', ')}. The share is burned ÷ (current supply + burned). For coins with a known 1B starting supply, the data checks confirm that current supply plus burns adds back up to 1B.</p>
 <p><b>Today so far</b> is the current UTC day up to the last hourly update, so it is always partial. Etchy and PONS report it directly. StonkFun's is estimated: its site's gross fees so far, times DefiLlama's net-to-gross ratio over the last 7 days. Montra's is its own protocol fees priced at current token prices. Neither aggregator reports intraday.</p>
 <p><b>StonkFun's latest finished day</b> can be an estimate for a few hours after midnight UTC: stonkfun.xyz posts the day before DefiLlama does, so the site uses stonkfun.xyz's gross fees times DefiLlama's net-to-gross ratio from the prior 7 days, marked "est.", and swaps in DefiLlama's figure when it arrives.</p>

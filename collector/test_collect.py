@@ -417,8 +417,8 @@ assert collect.token_share(_P('pons'), {'rev7': 100.0}, {'coins': [{'platform': 
 _g, _ck = collect.get, []
 collect.get = lambda url, **k: [{'baseToken': {'address': '0xAA'}, 'quoteToken': {'symbol': 'WETH'}, 'dexId': 'uniswap', 'volume': {'h24': 104.0}}, {'baseToken': {'address': '0xaa'}, 'quoteToken': {'symbol': 'USDG'}, 'dexId': 'aero', 'volume': {'h24': 5000.0}}]
 _pp = {'id': 'x', 'ticker': 'TKN', 'contract': {'chain': 'c', 'address': '0xaa'}}
-collect.token_pool_check(_pp, {'coins': [{'platform': True, 'v24': 100.0}]}, _ck); assert _ck[-1]['status'] == 'pass' and '$5,104' in _ck[-1]['detail'], _ck[-1]
-collect.token_pool_check(_pp, {'coins': [{'platform': True, 'v24': 1000.0}]}, _ck); assert _ck[-1]['status'] == 'warn'
+_r = collect.token_pool_check(_pp, {'coins': [{'platform': True, 'v24': 100.0}]}, _ck); assert _ck[-1]['status'] == 'pass' and '$5,104' in _ck[-1]['detail'] and _r == (100.0, 5104.0), (_ck[-1], _r)
+assert collect.token_pool_check(_pp, {'coins': [{'platform': True, 'v24': 1000.0}]}, _ck) is None and _ck[-1]['status'] == 'warn'
 collect.get = _g
 _f = _os.path.join(collect.ROOT, 'site', 'data', 'dev_test.json')
 _json.dump({'daily': [{'d': _W[0], 'ownTokenUsd': 30.0}, {'d': _W[1], 'ownTokenUsd': 46.0}]}, open(_f, 'w'))

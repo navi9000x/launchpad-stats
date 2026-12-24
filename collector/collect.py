@@ -804,6 +804,7 @@ def token_pool_check(p, top, checks):
         checks.append({'pid': p['id'], 'check': 'Platform token pool volume', 'status': 'pass' if gap <= 0.25 else 'warn',
                        'detail': f"Pad reports ${row['v24']:,.0f} of ${p['ticker']} trading in 24h; DexScreener shows ${v:,.0f} in the {best.get('dexId')} {(best.get('quoteToken') or {}).get('symbol')} pool ({gap:.0%} apart). "
                                  f"Across every exchange ${p['ticker']} traded ${total:,.0f}; the rest is on venues that pay the pad nothing."})
+        return (round(row['v24'], 2), round(max(total, row['v24']), 2)) if gap <= 0.25 else None
     except Exception as e:  # noqa: BLE001
         checks.append({'pid': p['id'], 'check': 'Platform token pool volume', 'status': 'info', 'detail': f'DexScreener cross-check unavailable this run ({str(e)[:80]}).'})
 
@@ -1051,11 +1052,12 @@ def main():
     top = update_top_coins(platforms, now, prev.get('topCoins') or {}, checks)
 
     # --- how much of each pad's activity is trading of its own token, and the multiple without it
-    for p in platforms:
-        if (p.get('tokenShare') or {}).get('type') in ('topcoins', 'pons'):
-            token_pool_check(p, top.get(p['id']) or {}, checks)
     for x, p in zip(plats, platforms):
         ts = safe(lambda: token_share(p, x, top.get(x['id']) or {}, win))
+        if ts and (p.get('tokenShare') or {}).get('type') in ('topcoins', 'pons'):
+            v = token_pool_check(p, top.get(x['id']) or {}, checks)
+            if v:                      # how much of the token's trading is on venues that pay the pad nothing
+                ts['pool24'], ts['all24'] = v
         x['tokenShare'] = ts
         x['rev7Ex'] = round(x['rev7'] * (1 - ts['pct']), 2) if ts else None
         x['multipleEx'] = x['multiple'] / (1 - ts['pct']) if ts and x['multiple'] is not None else None
