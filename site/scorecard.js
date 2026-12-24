@@ -63,8 +63,11 @@ function cards() {
   const open = new Set([...document.querySelectorAll('#cards .pc.open')].map(e => e.id));   // keep what the reader expanded
   $('cards').classList.toggle('by3', D.platforms.length % 3 === 0 && D.platforms.length % 4 !== 0);
   const row = (label, value, tip) => `<div class="row"><span>${label}</span><b${tip ? ` title="${esc(tip)}"` : ''}>${value}</b></div>`;
-  $('padnav').innerHTML = D.platforms.map(p => `<a href="#pad-${esc(p.id)}" data-pad="${esc(p.id)}" style="--c:${p.color}">${img(p, 20)}${esc(p.name)}</a>`).join('');
-  $('cards').innerHTML = D.platforms.map(p => {
+  // cheapest first by the multiple without own-token trading; pads without that figure go last, by their plain multiple
+  const key = p => p.multipleEx != null ? [0, p.multipleEx] : [1, p.multiple != null ? p.multiple : Infinity];
+  const order = [...D.platforms].sort((a, b) => key(a)[0] - key(b)[0] || key(a)[1] - key(b)[1]);
+  $('padnav').innerHTML = order.map(p => `<a href="#pad-${esc(p.id)}" data-pad="${esc(p.id)}" style="--c:${p.color}">${img(p, 20)}${esc(p.name)}</a>`).join('');
+  $('cards').innerHTML = order.map(p => {
     const t = p.tokenShare, tk = '$' + esc(p.ticker), ex = p.multipleEx != null;
     const basis = t ? (t.basis === 'volume' ? 'launchpad volume' : t.basis === 'fees' ? 'launchpad fee income' : 'launchpad revenue') : 'launchpad trading';
     const off = t && t.all24 > 0 && t.pool24 != null ? Math.max(0, 1 - t.pool24 / t.all24) : null;
