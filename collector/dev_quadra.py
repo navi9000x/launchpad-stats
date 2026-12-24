@@ -523,7 +523,7 @@ def build_from_site(now):
     j = collect.get(SITE + '/pools?range=all', headers=h)
     c = collect.get(SITE + '/coins', headers=h)
     d24 = collect.get(SITE + '/pools?range=24h', headers=h)
-    if j.get('error') or not j.get('pools'):
+    if not j.get('pools'):
         raise RuntimeError(f"quadra api: {j.get('error') or 'no pools'}")
     coins = {x['token'].lower(): x for x in c.get('coins') or []}
     today, errors, notes = now.date(), [], []
@@ -595,7 +595,12 @@ def build_from_site(now):
 
 def main(budget=int(os.environ.get('QUADRA_BUDGET') or 360)):
     try:
-        out = build_from_site(dt.datetime.now(UTC))
+        try:
+            out = build_from_site(dt.datetime.now(UTC))
+        except Exception as e:  # noqa: BLE001
+            print('quadra site api: first try failed, trying once more:', str(e)[:160])
+            time.sleep(25)
+            out = build_from_site(dt.datetime.now(UTC))
         write(OUT, out)
         print('quadra (site api):', {k: out.get(k) for k in ('w7', 'w14', 'w30', 'today', 'mcap', 'multiple7', 'multiple14', 'multiple7LaunchpadOnly', 'keepsPct7', 'ownTokenPct7')})
         for c in out['checks']:
@@ -605,7 +610,13 @@ def main(budget=int(os.environ.get('QUADRA_BUDGET') or 360)):
         print('  last days', [(r['d'], r['trades'], r['volumeUsd'], r['feesUsd'], r['revenueUsd']) for r in out['daily'][-9:]])
         return
     except Exception as e:  # noqa: BLE001
-        print('quadra site api failed, reading the chain instead:', str(e)[:200])
+        print('quadra site api failed:', str(e)[:200])
+        old = hk.load(OUT, {})
+        if old.get('source') and old.get('daily'):          # keep the last good file rather than replace it with a slower, emptier read
+            old.setdefault('errors', []).append(f'Quadra API unavailable this run; showing data from {old.get("generatedAt")}')
+            old['errors'] = old['errors'][-1:]
+            write(OUT, old)
+            return
     errors, notes = [], []
     cache = load_cache()
     rpc = evm.Rpc(RPCS)
