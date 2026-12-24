@@ -77,7 +77,7 @@ function render(D) {
   $('sumT').textContent = P.name + ' summary'; $('rule').textContent = P.rule;
   if (!H) { $('status').textContent = P.name + ': no data yet. The first run has not finished.'; ['cards', 'cmp', 'oc', 'checks', 'top', 'src', 'days', 'notes'].forEach(i => $(i).innerHTML = ''); return; }
   const ago = Math.round((Date.now() - Date.parse(H.generatedAt)) / 60000), errs = H.errors || [];
-  $('status').textContent = `Updated ${ago} min ago (${new Date(H.generatedAt).toLocaleString()}). ${errs.length ? 'Errors: ' + errs.join(' | ') : 'No fetch errors.'}${H.scanComplete === false ? ' History is still loading from the chain; totals appear once it catches up.' : ''}`;
+  $('status').textContent = `Updated ${ago} min ago (${new Date(H.generatedAt).toLocaleString()}). ${errs.length ? 'Errors: ' + errs.join(' | ') : 'No fetch errors.'}${H.scanComplete === false ? (H.w7 ? ' Older history is still loading from the chain (covered from ' + H.coveredFrom + ').' : ' Still loading from the chain; totals appear once the last 7 days are fully read.') : ''}`;
   const mc = (H.mcap || {}).usd, x = v => v != null ? v.toFixed(2) + 'x' : 'n/a';
   const cards = [['7D REVENUE', usd(H.w7 && H.w7.revenueUsd)], ['7D VOLUME', usd(H.w7 && H.w7.volumeUsd)], ['MARKET CAP', usd(mc) + ' ' + ((H.mcap || {}).source || '')],
     ['MCAP / YEARLY REV (7D)', x(H.multiple7)], ['(14D PACE)', x(H.multiple14)], ['TODAY SO FAR', H.today ? usd(H.today.revenueUsd) : 'n/a'],

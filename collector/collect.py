@@ -39,9 +39,13 @@ SLEEP = time.sleep  # patched in tests
 
 # ---------------------------------------------------------------- http
 
+NO_RETRY = {400, 401, 403, 404, 410, 422}   # the server answered and a retry will not change it
+QUICK = False                                # True during the single second round for a failed revenue source
+
+
 def get(url, kind='json', tries=3, headers=None):
     last = None
-    for i in range(tries):
+    for i in range(1 if QUICK else tries):
         try:
             h = {'User-Agent': UA, 'Accept': '*/*'}
             h.update(headers or {})
@@ -51,7 +55,10 @@ def get(url, kind='json', tries=3, headers=None):
         except Exception as e:  # noqa: BLE001
             last = e
             code = getattr(e, 'code', None)
-            SLEEP(20 * (i + 1) if code == 429 else 3 * (i + 1))
+            if code in NO_RETRY or QUICK:
+                break
+            if i < tries - 1:
+                SLEEP(20 * (i + 1) if code == 429 else 3 * (i + 1))
     raise RuntimeError(f'{url.split("?")[0]}: {last}')
 
 
@@ -214,12 +221,17 @@ def fill_montra(d, today, price):
     Returns ({day: usd}, ratio); DefiLlama's own figure replaces it once posted."""
     last = last_reported(d)
     api = montra_api_daily(price)
-    base = [dshift(last, -i) for i in range(7)]
-    a7, l7 = sum(api.get(x, 0) for x in base), sum(d.get(x, 0) for x in base)
+    base = [x for x in (dshift(last, -i) for i in range(10)) if d.get(x) and api.get(x)][:7]   # days both sources reported
+    a7, l7 = sum(api[x] for x in base), sum(d[x] for x in base)
     if not a7 or not l7:
         return {}, None
     ratio = l7 / a7
-    return {day: v * ratio for day, v in api.items() if last < day < today}, ratio
+    out = {day: v * ratio for day, v in api.items() if last < day < today}
+    # DefiLlama sometimes posts $0 for a day Montra itself shows fees for: treat that day as not reported yet
+    for day, v in api.items():
+        if dshift(last, -14) <= day <= last and d.get(day) == 0 and v * ratio > 25:
+            out[day] = v * ratio
+    return out, ratio
 
 
 def today_so_far(p, day, daily_pid, prices, win):
@@ -697,6 +709,23 @@ def mcap_close(hist, pid, day):
     return (h.get('close') or {}).get(day) or (h.get('snap') or {}).get(day)
 
 
+def source_twice(p):
+    """A revenue source that fails gets one more quick attempt after a pause (etchy.fun often times out once)."""
+    global QUICK
+    fn = SOURCES[p['revenue']['type']]
+    try:
+        return fn(p)
+    except Exception:  # noqa: BLE001
+        for k in [k for k, v in _cache.items() if v[0] == 'err']:
+            del _cache[k]
+        SLEEP(20)
+        QUICK = True
+        try:
+            return fn(p)
+        finally:
+            QUICK = False
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -723,7 +752,7 @@ def main():
     for p in platforms:
         pid = p['id']
         try:
-            daily[pid] = SOURCES[p['revenue']['type']](p)
+            daily[pid] = source_twice(p)
             stale[pid], fetched[pid] = False, now.isoformat()
             if p['revenue'].get('fillFrom') == 'stonkfun_gross':
                 try:

@@ -120,6 +120,7 @@ class Frozen(dt.datetime):
         return cls.NOW
 
 collect.dt.datetime = Frozen
+ORIG_GET = collect.get
 collect.get = fake_get
 def _offline(*a, **k):
     raise RuntimeError('tests are offline')
@@ -232,6 +233,11 @@ assert D3c['window']['end'] == '2026-12-14', D3c['window']
 c14m = {r['d']: r for r in D3c['recent']}['2026-12-14']['cells']['montra']
 assert c14m['status'] == 'complete' and c14m['estimate'] and abs(c14m['usd'] - MONTRA[13]) < 0.01, c14m   # fixture API == DefiLlama, ratio 1
 assert any(c['pid'] == 'montra' and c['check'] == 'Estimated days' and '2026-12-14' in c['detail'] for c in D3c['checks'])
+# 5d. DefiLlama posts $0 for a middle day (Dec 11) that montramarkets.xyz has fees for: filled as an estimate, not shown as $0
+D3d = run(tmp, {'fees/montra?dataType=dailyRevenue': chart(MONTRA[:10] + [0.0] + MONTRA[11:])})
+c11 = {r['d']: r for r in D3d['recent']}['2026-12-11']['cells']['montra']
+assert c11['estimate'] and abs(c11['usd'] - MONTRA[10]) < 0.01, c11
+assert any(c['pid'] == 'montra' and c['check'] == 'Estimated days' and '2026-12-11' in c['detail'] for c in D3d['checks'])
 # 5b. a source with no way to fill still holds the window and says so
 D3b = run(tmp, {'fees/montra?dataType=dailyRevenue': chart(MONTRA[:-1] + [0.0]), 'montramarkets.xyz/api/stats/daily': RuntimeError('down')})
 assert D3b['window']['end'] == '2026-12-13' and any(c['check'] == 'Window' and 'Montra' in c['detail'] for c in D3b['checks'])
@@ -357,4 +363,29 @@ T = run(tmp)['topCoins']
 assert T['etchy']['coins'][0]['url'] == 'https://pump.fun/coin/M1' or T['etchy']['coins'][0]['url'] is None
 assert T['pons']['coins'][1]['url'] == 'https://pump.fun/coin/' + ADDR['pons'].lower()
 print('PASS 10: coin images cached safely; pump.fun links')
+
+# retry rules: a 404 is not retried, a timeout is; a failed revenue source gets one quick second round
+import urllib.request, urllib.error
+calls = []
+def _boom(code):
+    def f(req, timeout=0):
+        calls.append(1)
+        raise urllib.error.HTTPError('u', code, 'x', {}, None) if code else TimeoutError('t')
+    return f
+orig_open, g = urllib.request.urlopen, collect.get
+collect.get = ORIG_GET
+for code, want in ((404, 1), (None, 3)):
+    calls.clear(); urllib.request.urlopen = _boom(code)
+    try: collect.get('https://x.test/a')
+    except RuntimeError: pass
+    assert len(calls) == want, (code, calls)
+urllib.request.urlopen = orig_open; collect.get = g
+n = {'c': 0}
+def flaky(p):
+    n['c'] += 1
+    if n['c'] == 1: raise RuntimeError('timeout')
+    return {'2026-12-14': 1.0}
+collect.SOURCES['flaky'] = flaky
+assert collect.source_twice({'revenue': {'type': 'flaky'}}) == {'2026-12-14': 1.0} and n['c'] == 2 and collect.QUICK is False
+print('PASS: retry rules')
 print('ALL TESTS PASSED')

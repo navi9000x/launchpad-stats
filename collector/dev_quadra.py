@@ -37,13 +37,14 @@ CHUNK = 45000
 ID_BATCH = 150
 SHARE, SHARE_REFERRED = 0.20, 0.15
 UTC = dt.timezone.utc
-V = 2
+V = 3
 
 
 def load_cache():
     c = hk.load(CACHE, {})
     if c.get('v') != V:
-        c = {'v': V, 'scannedTo': None, 'pools': {}, 'days': {}, 'poolDays': {}, 'poolHours': {}, 'tokens': {}, 'prices': {}, 'diag': {}}
+        c = {'v': V, 'scannedTo': None, 'from': None, 'to': None, 'fromTs': None, 'startBlock': None, 'launchTo': {}, 'pending': {}, 'referred': {},
+             'pools': {}, 'days': {}, 'poolDays': {}, 'poolHours': {}, 'tokens': {}, 'prices': {}, 'diag': {}}
     return c
 
 
@@ -68,104 +69,140 @@ def token_meta(rpc, cache, addr):
     return t
 
 
-def scan(rpc, cache, head, head_ts, deadline, save=None):
-    """Read new blocks chunk by chunk. A chunk is committed to the cache only when all three reads for it succeeded."""
-    pools, diag = cache['pools'], cache['diag']
-    start_ts = int(dt.datetime.combine(dt.date.fromisoformat(START_DAY), dt.time(), UTC).timestamp())
-    x = (cache['scannedTo'] + 1) if cache['scannedTo'] else rpc.block_at_ts(start_ts, head)
-    edge = {}                                     # block -> timestamp at chunk edges (Base's block time has changed over time)
-    def ts_edge(n):
-        if n not in edge:
-            edge[n] = rpc.block_ts(n)
-        return edge[n]
-    safe = head - 5
-    cutoff_hour = int(head_ts // 3600) - 30
-    first, t_start = x, time.time()
-    while x <= safe and time.time() < deadline:
-        y = min(safe, x + CHUNK - 1)
-        try:
-            # 1. launches and referrals
-            flogs, _ = rpc.logs({'address': list(FACTORIES)}, x, y, chunk=CHUNK)
-            new, referred = {}, set()
-            for l in flogs:
-                tp, ver = l['topics'], FACTORIES.get(l['address'].lower(), '?')
-                if tp[0] == T_REFERRED and len(tp) >= 3:
-                    referred.add(evm.addr_of(tp[1]))
-                elif len(tp) == 4 and (tp[0] == T_LAUNCHED or (ver != 'v3' and int(tp[3], 16) and evm.addr_of(tp[1]).startswith('0xb2'))):
-                    new[tp[3].lower()] = {'t': evm.addr_of(tp[1]), 'f': ver, 'b': int(l['blockNumber'], 16)}
-                else:
-                    k = ver + ':' + tp[0][:10]
-                    diag.setdefault('otherFactoryEvents', {})[k] = diag.get('otherFactoryEvents', {}).get(k, 0) + 1
-            # 2. pool keys for the new pools
-            if new:
-                ids = list(new)
-                for i in range(0, len(ids), ID_BATCH):
-                    ilogs, _ = rpc.logs({'address': PM, 'topics': [T_INIT, ids[i:i + ID_BATCH]]}, x, y, chunk=CHUNK)
-                    for l in ilogs:
-                        p = new.get(l['topics'][1].lower())
-                        if not p:
-                            continue
-                        c0, c1 = evm.addr_of(l['topics'][2]), evm.addr_of(l['topics'][3])
-                        if p['t'] in (c0, c1):
-                            p['q'] = c1 if p['t'] == c0 else c0
-                            p['s'] = 0 if p['t'] == c0 else 1          # which side the launched coin is on
-                for pid, p in new.items():
-                    if 'q' in p:
-                        token_meta(rpc, cache, p['q'])
-                        pools[pid] = p
-                    else:
-                        diag['launchesWithoutPoolKey'] = diag.get('launchesWithoutPoolKey', 0) + 1
-            for pid, p in pools.items():
-                if p['t'] in referred:
-                    p['r'] = 1
-            # 3. swaps in every known pool
-            ids = [pid for pid, p in pools.items() if p['b'] <= y]
-            tx, ty = ts_edge(x), ts_edge(y)
-            agg_days, agg_pd, agg_ph = {}, {}, {}
-            for i in range(0, len(ids), ID_BATCH):
-                slogs, _ = rpc.logs({'address': PM, 'topics': [T_SWAP, ids[i:i + ID_BATCH]]}, x, y, chunk=CHUNK)
-                for l in slogs:
-                    pid = l['topics'][1].lower()
-                    p = pools[pid]
-                    ts = int(l['blockTimestamp'], 16) if l.get('blockTimestamp') else int(tx + (ty - tx) * (int(l['blockNumber'], 16) - x) / max(1, y - x))
-                    d = hk.day(ts)
-                    qa = evm.i256(l['data'], 1 if p['s'] == 0 else 0)          # quote-side amount; negative = trader paid it in (a buy)
-                    fee = min(evm.u256(l['data'], 5), 999999) / 1e6
-                    units = abs(qa) / 10 ** token_meta(rpc, cache, p['q'])['dec']
-                    fee_units = units * fee if qa < 0 else units * fee / (1 - fee)
-                    a = agg_days.setdefault(d, {}).setdefault(p['q'], [0.0, 0.0, 0.0, 0])
-                    a[0] += units
-                    a[1] += fee_units
-                    a[2] += fee_units * (SHARE_REFERRED if p.get('r') else SHARE)
-                    a[3] += 1
-                    agg_pd.setdefault(d, {})[pid] = agg_pd.get(d, {}).get(pid, 0.0) + units
-                    h = int(ts // 3600)
-                    if h >= cutoff_hour:
-                        agg_ph.setdefault(str(h), {})[pid] = agg_ph.get(str(h), {}).get(pid, 0.0) + units
-            # commit the chunk
-            for d, qs in agg_days.items():
-                for q, a in qs.items():
-                    b = cache['days'].setdefault(d, {}).setdefault(q, [0.0, 0.0, 0.0, 0])
-                    for i in range(4):
-                        b[i] += a[i]
-            for src, dst in ((agg_pd, cache['poolDays']), (agg_ph, cache['poolHours'])):
-                for k, m in src.items():
-                    t = dst.setdefault(k, {})
-                    for pid, u in m.items():
-                        t[pid] = t.get(pid, 0.0) + u
-            cache['scannedTo'] = y
-            x = y + 1
-        except evm.RpcBudget:
-            break                                  # out of time mid-chunk: nothing from this chunk was kept
+def note_launch_logs(cache, flogs, new):
+    """Sort one batch of factory logs into launches (pool id -> coin), referrals and everything else."""
+    diag = cache['diag']
+    for l in flogs:
+        tp, ver = l['topics'], FACTORIES.get(l['address'].lower(), '?')
+        if tp[0] == T_REFERRED and len(tp) >= 3:
+            cache['referred'][evm.addr_of(tp[1])] = 1
+        elif len(tp) == 4 and (tp[0] == T_LAUNCHED or (ver != 'v3' and int(tp[3], 16) and evm.addr_of(tp[1]).startswith('0xb2'))):
+            new[tp[3].lower()] = {'t': evm.addr_of(tp[1]), 'f': ver, 'b': int(l['blockNumber'], 16)}
+        else:
+            k = ver + ':' + tp[0][:10]
+            other = diag.setdefault('otherFactoryEvents', {})
+            other[k] = other.get(k, 0) + 1
+
+
+def find_launches(rpc, cache, start_block, safe, save):
+    """Phase A: every coin Quadra's factories launched, then each pool's two currencies. Resumable per factory."""
+    pending, done_to = cache['pending'], cache['launchTo']
+    for fac in FACTORIES:
+        a = done_to.get(fac, start_block - 1) + 1
+        if a > safe:
+            continue
+        def on_chunk(x, y, got, fac=fac):
+            note_launch_logs(cache, got, pending)
+            done_to[fac] = y
+            if save:
+                save()
+        rpc.logs({'address': fac}, a, safe, chunk=2_000_000, min_chunk=1000, on_chunk=on_chunk)
+    # pool keys: the Initialize event is in the same block as the launch
+    ids = sorted(pending, key=lambda i: pending[i]['b'])
+    for i in range(0, len(ids), 100):
+        batch = ids[i:i + 100]
+        lo, hi = pending[batch[0]]['b'], pending[batch[-1]]['b']
+        ilogs, _ = rpc.logs({'address': PM, 'topics': [T_INIT, batch]}, lo, hi, chunk=500_000, min_chunk=1000)
+        for l in ilogs:
+            p = pending.get(l['topics'][1].lower())
+            if not p:
+                continue
+            c0, c1 = evm.addr_of(l['topics'][2]), evm.addr_of(l['topics'][3])
+            if p['t'] in (c0, c1):
+                p['q'], p['s'] = (c1, 0) if p['t'] == c0 else (c0, 1)      # s = which side the launched coin is on
+        for pid in batch:
+            p = pending.pop(pid)
+            if 'q' in p:
+                token_meta(rpc, cache, p['q'])
+                cache['pools'][pid] = p
+            else:
+                cache['diag']['launchesWithoutPoolKey'] = cache['diag'].get('launchesWithoutPoolKey', 0) + 1
         if save:
             save()
-        print(f'  scanned to {cache["scannedTo"]:,} of {safe:,} ({(cache["scannedTo"] - first) / max(1, safe - first) * 100:.0f}% of this run), '
-              f'{len(pools)} pools, {rpc.calls} calls, {time.time() - t_start:.0f}s', flush=True)
-    # keep the per-pool detail small: 9 days and 30 hours
+    for p in cache['pools'].values():
+        if p['t'] in cache['referred']:
+            p['r'] = 1
+
+
+def read_swaps(rpc, cache, x, y, cutoff_hour):
+    """Phase B, one block range: every trade in every known pool. Returns the totals without touching the cache."""
+    pools = cache['pools']
+    ids = [pid for pid, p in pools.items() if p['b'] <= y]
+    tx, ty = rpc.block_ts(x), rpc.block_ts(y)
+    days, pd, ph = {}, {}, {}
+    for i in range(0, len(ids), ID_BATCH):
+        slogs, _ = rpc.logs({'address': PM, 'topics': [T_SWAP, ids[i:i + ID_BATCH]]}, x, y, chunk=CHUNK)
+        for l in slogs:
+            pid = l['topics'][1].lower()
+            p = pools[pid]
+            ts = int(l['blockTimestamp'], 16) if l.get('blockTimestamp') else int(tx + (ty - tx) * (int(l['blockNumber'], 16) - x) / max(1, y - x))
+            d = hk.day(ts)
+            qa = evm.i256(l['data'], 1 if p['s'] == 0 else 0)          # quote-side amount; negative = trader paid it in (a buy)
+            fee = min(evm.u256(l['data'], 5), 999999) / 1e6
+            units = abs(qa) / 10 ** token_meta(rpc, cache, p['q'])['dec']
+            fee_units = units * fee if qa < 0 else units * fee / (1 - fee)
+            a = days.setdefault(d, {}).setdefault(p['q'], [0.0, 0.0, 0.0, 0])
+            a[0] += units
+            a[1] += fee_units
+            a[2] += fee_units * (SHARE_REFERRED if p.get('r') else SHARE)
+            a[3] += 1
+            m = pd.setdefault(d, {})
+            m[pid] = m.get(pid, 0.0) + units
+            h = int(ts // 3600)
+            if h >= cutoff_hour:
+                m = ph.setdefault(str(h), {})
+                m[pid] = m.get(pid, 0.0) + units
+    return days, pd, ph, tx
+
+
+def commit(cache, days, pd, ph):
+    for d, qs in days.items():
+        for q, a in qs.items():
+            b = cache['days'].setdefault(d, {}).setdefault(q, [0.0, 0.0, 0.0, 0])
+            for i in range(4):
+                b[i] += a[i]
+    for src, dst in ((pd, cache['poolDays']), (ph, cache['poolHours'])):
+        for k, m in src.items():
+            t = dst.setdefault(k, {})
+            for pid, u in m.items():
+                t[pid] = t.get(pid, 0.0) + u
+
+
+def scan(rpc, cache, head, head_ts, deadline, save=None):
+    """Launches first (all history, few events), then trades: new blocks first, then older history a chunk at a time,
+    newest first, so the last 7 days are complete long before the full history is.
+    A chunk is added to the cache only when all of its reads succeeded."""
+    start_ts = int(dt.datetime.combine(dt.date.fromisoformat(START_DAY), dt.time(), UTC).timestamp())
+    if not cache.get('startBlock'):
+        cache['startBlock'] = rpc.block_at_ts(start_ts, head)
+    start_block, safe = cache['startBlock'], head - 5
+    cutoff_hour = int(head_ts // 3600) - 30
+    t0 = time.time()
+    try:
+        find_launches(rpc, cache, start_block, safe, save)
+        print(f'  launches read to block {safe:,}: {len(cache["pools"])} pools, {rpc.calls} calls, {time.time() - t0:.0f}s', flush=True)
+        if cache['to'] is None:                       # first run: anchor at the head and work backwards
+            cache['from'], cache['to'], cache['fromTs'] = safe + 1, safe, head_ts
+        while time.time() < deadline and (cache['to'] < safe or cache['from'] > start_block):
+            if cache['to'] < safe:
+                x, y, fwd = cache['to'] + 1, min(safe, cache['to'] + CHUNK), True
+            else:
+                x, y, fwd = max(start_block, cache['from'] - CHUNK), cache['from'] - 1, False
+            days, pd, ph, tx = read_swaps(rpc, cache, x, y, cutoff_hour)
+            commit(cache, days, pd, ph)
+            if fwd:
+                cache['to'] = y
+            else:
+                cache['from'], cache['fromTs'] = x, tx
+            if save:
+                save()
+            print(f'  trades {"new" if fwd else "older"} {x:,}-{y:,}: covered from {hk.day(cache["fromTs"])}, {rpc.calls} calls, {time.time() - t0:.0f}s', flush=True)
+    except evm.RpcBudget:
+        pass                                          # out of time mid-read: nothing partial was kept
     keep_from = (dt.datetime.fromtimestamp(head_ts, UTC).date() - dt.timedelta(days=9)).isoformat()
     cache['poolDays'] = {d: m for d, m in cache['poolDays'].items() if d >= keep_from}
     cache['poolHours'] = {h: m for h, m in cache['poolHours'].items() if int(h) >= cutoff_hour}
-    return cache['scannedTo'] is not None and cache['scannedTo'] >= safe
+    cache['scannedTo'] = cache['to']
 
 
 def price_history(addr, cache, today, sym):
@@ -246,8 +283,14 @@ def build(cache, complete, head_ts, errors, notes):
         sources[q] = {'symbol': tk(q)['sym'], 'source': src, 'estimate': est}
         if note:
             notes.append(f'price {tk(q)["sym"]}: {note}')
+    # a day counts only when the scan covers all of it
+    first_ts = cache.get('fromTs')
+    full = cache.get('from') is not None and cache.get('startBlock') is not None and cache['from'] <= cache['startBlock']
+    covered = None if first_ts is None else (START_DAY if full else (dt.datetime.fromtimestamp(first_ts, UTC).date() + dt.timedelta(days=1)).isoformat())
     daily = []
     for d in sorted(cache['days']):
+        if covered is None or d < covered:
+            continue
         vol = fees = rev = 0.0
         trades, unpriced, est = 0, [], False
         for q, (u, fu, pu, n) in cache['days'][d].items():
@@ -263,22 +306,27 @@ def build(cache, complete, head_ts, errors, notes):
         daily.append({'d': d, 'trades': trades, 'volumeUsd': round(vol, 2), 'feesUsd': round(fees, 2), 'revenueUsd': round(rev, 2),
                       'unpriced': sorted(set(unpriced)), 'estimate': est})
     out = {'generatedAt': dt.datetime.now(UTC).isoformat(), 'pad': 'quadra', 'name': 'Quadra', 'chain': 'Base', 'errors': errors, 'notes': notes,
-           'scanComplete': complete, 'scannedTo': cache['scannedTo'], 'quoteSources': sources, 'daily': daily,
+           'scanComplete': bool(complete) and full, 'scannedTo': cache['scannedTo'], 'quoteSources': sources, 'daily': daily,
            'tradesIndexed': sum(r['trades'] for r in daily), 'tokensIndexed': len(cache['pools']),
            'launchesByFactory': {v: sum(1 for p in cache['pools'].values() if p['f'] == v) for v in sorted(set(FACTORIES.values()))},
            'referredCoins': sum(1 for p in cache['pools'].values() if p.get('r')), 'diag': cache['diag'],
            'revenueRule': 'Quadra keeps 20% of each pool\'s trading fee (15% when the coin has an approved referrer). Fee per trade is read from the Swap event.'}
     checks = out['checks'] = []
+    out['coveredFrom'] = covered
+    live = bool(complete) and covered is not None                    # new blocks were read to the head this run
+    for n in (7, 14, 30):
+        if live and covered <= (today - dt.timedelta(days=n)).isoformat():
+            out[f'w{n}'] = window(daily, today, n)
+    complete = live and 'w7' in out
     if complete:
-        out['w7'], out['w14'], out['w30'] = (window(daily, today, n) for n in (7, 14, 30))
         t = next((r for r in daily if r['d'] == today.isoformat()), None)
         out['today'] = {'d': today.isoformat(), 'volumeUsd': t['volumeUsd'], 'revenueUsd': t['revenueUsd']} if t else None
         w = out['w7']
         out['keepsPct7'] = round(w['revenueUsd'] / w['feesUsd'] * 100, 2) if w['feesUsd'] else None
         out['feePctOfVolume7'] = round(w['feesUsd'] / w['volumeUsd'] * 100, 3) if w['volumeUsd'] else None
-        checks.append({'check': 'Chain scan', 'status': 'ok', 'detail': f"Read through block {cache['scannedTo']:,} ({len(cache['pools'])} pools, {out['tradesIndexed']:,} trades since {daily[0]['d'] if daily else START_DAY})."})
+        checks.append({'check': 'Chain scan', 'status': 'ok' if full else 'info', 'detail': f"Read through block {cache['scannedTo']:,}: {len(cache['pools'])} pools, {out['tradesIndexed']:,} trades, every day from {covered} on." + ('' if full else ' Older history is still loading, a bit more each hour.')})
     else:
-        checks.append({'check': 'Chain scan', 'status': 'warn', 'detail': f"History is still loading (read to block {cache['scannedTo']}). Totals are hidden until it catches up; each hourly run reads more."})
+        checks.append({'check': 'Chain scan', 'status': 'warn', 'detail': f"Still loading from the chain ({len(cache['pools'])} pools found; trades covered from {covered or 'nothing yet'}). Totals appear once the last 7 days are fully read; each hourly run reads more."})
     recent = {d for d in cache['days'] if d >= (today - dt.timedelta(days=7)).isoformat()}
     bad = sorted({s for r in daily if r['d'] in recent for s in r['unpriced']})
     checks.append({'check': 'Unpriced quote assets', 'status': 'warn' if bad else 'ok',
@@ -308,7 +356,7 @@ def build(cache, complete, head_ts, errors, notes):
         checks.append({'check': 'Market cap', 'status': 'warn', 'detail': 'No market cap source answered.'})
     if complete and mc and mc.get('usd'):
         out['multiple7'] = round(mc['usd'] / (out['w7']['revenueUsd'] * 52), 3) if out['w7']['revenueUsd'] else None
-        out['multiple14'] = round(mc['usd'] / (out['w14']['revenueUsd'] * 365 / 14), 3) if out['w14']['revenueUsd'] else None
+        out['multiple14'] = round(mc['usd'] / (out['w14']['revenueUsd'] * 365 / 14), 3) if out.get('w14', {}).get('revenueUsd') else None
     # top coins: last 24 hours from the scan, against DexScreener's own 24h figure for the same pool
     if complete:
         hnow = int(head_ts // 3600)
@@ -356,24 +404,25 @@ def write(path, obj):
     os.replace(tmp, path)
 
 
-def main(budget=330):
+def main(budget=int(os.environ.get('QUADRA_BUDGET') or 360)):
     errors, notes = [], []
     cache = load_cache()
     rpc = evm.Rpc(RPCS)
-    complete, head_ts = False, int(time.time())
+    up_to_date, head_ts = False, int(time.time())
     try:
         head, head_ts = rpc.head()
         rpc.deadline = time.time() + budget
-        complete = scan(rpc, cache, head, head_ts, rpc.deadline, save=lambda: write(CACHE, cache))
+        scan(rpc, cache, head, head_ts, rpc.deadline, save=lambda: write(CACHE, cache))
+        up_to_date = cache['to'] is not None and cache['to'] >= head - 5
         rpc.deadline = None
     except Exception as e:  # noqa: BLE001
         errors.append(f'scan: {str(e)[:220]}')
     rpc.deadline = None
-    out = build(cache, complete and not errors, head_ts, errors, notes)
+    out = build(cache, up_to_date and not errors, head_ts, errors, notes)
     out['rpcCalls'], out['rpcFails'] = rpc.calls, rpc.fails
     write(CACHE, cache)
     write(OUT, out)
-    print('quadra:', {k: out.get(k) for k in ('scanComplete', 'scannedTo', 'tokensIndexed', 'tradesIndexed', 'launchesByFactory', 'w7', 'w14', 'mcap', 'multiple7', 'keepsPct7', 'feePctOfVolume7', 'errors')},
+    print('quadra:', {k: out.get(k) for k in ('scanComplete', 'coveredFrom', 'scannedTo', 'tokensIndexed', 'tradesIndexed', 'launchesByFactory', 'w7', 'w14', 'mcap', 'multiple7', 'keepsPct7', 'feePctOfVolume7', 'errors')},
           'calls', rpc.calls, 'fails', rpc.fails)
     print('  diag', cache['diag'], '| cache bytes', os.path.getsize(CACHE))
     for c in out['checks']:
