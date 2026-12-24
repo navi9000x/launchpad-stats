@@ -172,12 +172,17 @@ def http_json(url, tries=3, timeout=45):
     raise RuntimeError(f'{url.split("?")[0]}: {str(last)[:120]}')
 
 
-def blockscout_logs(base, address, topic0, a, b, get=http_json, max_pages=400):
+def blockscout_logs(base, address, topic0, a, b, get=None, max_pages=400, extra='', deadline=None):
     """Fallback log reader over a Blockscout explorer's Etherscan-style API (1,000 logs a page)."""
+    get = get or http_json
     out, seen, x = [], set(), a
     for _ in range(max_pages):
-        o = get(f'{base}?module=logs&action=getLogs&address={address}&topic0={topic0}&fromBlock={x}&toBlock={b}')
+        if deadline and time.time() > deadline:
+            raise RpcBudget('time budget used up')
+        o = get(f'{base}?module=logs&action=getLogs&address={address}' + (f'&topic0={topic0}' if topic0 else '') + f'{extra}&fromBlock={x}&toBlock={b}')
         rows = o.get('result') or []
+        for r in rows if isinstance(rows, list) else []:
+            r['topics'] = [t for t in r.get('topics') or [] if t]      # the explorer pads topics with nulls
         if not isinstance(rows, list):
             raise RuntimeError(f'blockscout: {str(rows)[:120]}')
         new = 0
