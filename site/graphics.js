@@ -43,7 +43,7 @@ let EXM = false;
 const lm = p => EXM ? p.multipleEx : p.multiple;
 const mult = p => lm(p) == null ? 'n/a' : lm(p).toFixed(1) + 'x';
 const mult2 = p => lm(p) == null ? 'n/a' : lm(p).toFixed(2) + 'x';
-const multHead = () => EXM ? 'MCAP / ANN. REV, W/O OWN TOKEN' : 'MCAP / ANN. REV';
+const multHead = () => EXM ? 'MULTIPLE W/O TOKEN' : 'MCAP / ANN. REV';
 const multTile = e => EXM ? `MCAP TO ANN. REV, W/O $${esc(e.ticker)}` : 'MCAP TO ANNUALIZED REV';
 const multSub = e => EXM ? `${e.multiple.toFixed(2)}x with $${esc(e.ticker)} trading${e.tokenShare && !e.tokenShare.exact ? '. Est.' : ''}` : 'Last 7 days x 52';
 
@@ -76,7 +76,7 @@ function partial(D) {
 }
 const SRCS = {etchy: 'Etchy: etchy.fun', stonkfun: 'StonkFun: revenue after creator and reward payouts (DefiLlama)', pons: 'PONS: ponsfamily.com', montra: 'Montra: DefiLlama, matches montramarkets.xyz',
   hookit: 'HOOKIT: hookit.fun/stats', quadra: 'Quadra: quadracomputer.xyz/revenue'};
-const srcText = P => P.map(p => SRCS[p.id] || `${p.name}: ${p.revenueSite || 'see scorecard'}`).join('. ') + '.' + (EXM ? " Multiples leave out revenue from trading each pad's own token; method on the scorecard." : '');
+const srcText = P => P.map(p => SRCS[p.id] || `${p.name}: ${p.revenueSite || 'see scorecard'}`).join('. ') + '.' + (EXM ? ' Multiples exclude own-token trading.' : '');
 function common(D) {
   const W = D.window;
   const f0 = pick(D)[0];
@@ -116,15 +116,16 @@ ${bar('7-day revenue', 'revShare')}${bar('Market cap', 'mcapShare')}</div>`;
   const trs = P.map((p, i) => {
     const lead = p.id === e.id;
     const st = lead ? 'background:linear-gradient(90deg,rgba(247,147,26,.26),rgba(247,147,26,.05));border:1px solid rgba(247,147,26,.65);border-radius:12px' : 'border-bottom:1px solid #3A2E25';
-    return `<div style="display:grid;${cols};align-items:center;padding:12px 16px;${st}">
-<div style="display:flex;align-items:center;gap:12px">${img(p, 30, 7)}<div><div style="font-size:19px;font-weight:${lead ? 800 : 600}">${esc(p.name)}</div><div style="font-size:12.5px;color:#9C9188">${esc(p.chain)}</div></div></div>
+    const many = P.length > 4;       // 5 or 6 pads: tighter rows so the table stays inside the card
+    return `<div style="display:grid;${cols};align-items:center;padding:${many ? 4 : 12}px 16px;${st}">
+<div style="display:flex;align-items:center;gap:12px">${img(p, many ? 26 : 30, 7)}<div><div style="font-size:${many ? 17 : 19}px;font-weight:${lead ? 800 : 600}">${esc(p.name)}</div>${many ? '' : `<div style="font-size:12.5px;color:#9C9188">${esc(p.chain)}</div>`}</div></div>
 <div style="text-align:right;${num}">${money(p.rev7)}</div>
 <div style="text-align:right;font-size:18px;color:#D6CCC2">${fM(p.mcap)}</div>
 <div style="text-align:right;font-size:18px;color:#D6CCC2">${pct(p.revShare)}</div>
 <div style="text-align:right;font-size:18px;color:#D6CCC2">${pct(p.mcapShare)}</div>
 <div style="text-align:right;${num};color:${lead ? '#FFB257' : '#FFF'}">${mult2(p)}</div></div>`;
   }).join('');
-  const table = `<div style="${CARD}padding:8px 14px 10px;flex:1 1 auto;display:flex;flex-direction:column">${th}<div style="flex:1 1 auto;display:flex;flex-direction:column;justify-content:${P.length >= 4 ? 'space-evenly' : 'flex-start'};gap:10px;padding-top:${P.length >= 4 ? 0 : 10}px">${trs}</div></div>`;
+  const table = `<div style="${CARD}padding:8px 14px 10px;flex:1 1 auto;display:flex;flex-direction:column">${th}<div style="flex:1 1 auto;display:flex;flex-direction:column;justify-content:${P.length >= 4 ? 'space-evenly' : 'flex-start'};gap:${P.length > 4 ? 2 : 10}px;padding-top:${P.length >= 4 ? 0 : 10}px">${trs}</div></div>`;
   const tile = (lab, big, sub, color = '#FFF', size = 44) => `<div style="${CARD}flex:1 1 0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 22px">
 <div style="display:flex;flex-direction:column;gap:5px;min-width:0"><div style="font-size:13.5px;font-weight:600;letter-spacing:.13em;color:#B8ADA3">${lab}</div><div style="font-size:15px;color:#D6CCC2">${sub}</div></div>
 <div style="font-size:${big.length > 5 ? Math.round(size * 0.82) : size}px;font-weight:700;color:${color};white-space:nowrap">${big}</div></div>`;
