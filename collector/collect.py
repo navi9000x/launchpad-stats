@@ -822,7 +822,7 @@ def mcap_close(hist, pid, day):
     return (h.get('close') or {}).get(day) or (h.get('snap') or {}).get(day)
 
 
-def token_share(p, x, top, win):
+def token_share(p, x, top, win, checks=None):
     """Share of a pad's activity that is trading of its own platform token, over the 7-day window.
     Returns {'pct', 'basis', 'exact', 'how'} or None when it cannot be measured.
     basis 'revenue': the pad publishes revenue per coin, so the share of revenue is exact.
@@ -832,6 +832,16 @@ def token_share(p, x, top, win):
     tick = '$' + p['ticker']
     def ok(pct, basis, exact, how):
         return {'pct': pct, 'basis': basis, 'exact': exact, 'how': how} if pct is not None and 0 <= pct < 0.995 else None
+    def over(pairs, what):
+        """The pad's own token cannot be more than the whole pad on any day. When it is, the pad total is missing trades:
+        warn and give no figure. pairs: [(day, own, pad)]."""
+        bad = [(d, o, t) for d, o, t in pairs if o > t * 1.02 + 1]
+        if bad and checks is not None:
+            d, o, t = max(bad, key=lambda b: b[1] - b[2])
+            checks.append({'platform': p.get('id'), 'check': 'Token share', 'status': 'warn',
+                           'detail': f"{tick} {what} was above the whole pad's on {len(bad)} day(s), e.g. {d}: ${o:,.0f} against ${t:,.0f}. "
+                                     "The pad total is missing trades, so no token share is shown."})
+        return bool(bad)
     if t == 'topcoins':
         row = next((c for c in top.get('coins') or [] if c.get('platform')), None)
         if not row or row.get('share7') is None:
@@ -850,17 +860,24 @@ def token_share(p, x, top, win):
         rows = {r['date']: r for r in stonk_daily_raw()}
         if any(d not in rows or rows[d].get('platformPairExcludedUsd') is None or not rows[d].get('feeIncomeUsd') for d in win):
             return None
+        if over([(d, float(rows[d]['platformPairExcludedUsd']), float(rows[d]['feeIncomeUsd'])) for d in win], 'fee income'):
+            return None
         own, inc = sum(float(rows[d]['platformPairExcludedUsd']) for d in win), sum(float(rows[d]['feeIncomeUsd']) for d in win)
         return ok(own / inc, 'fees', False, f"{tick}'s own pair made ${own:,.0f} of ${inc:,.0f} fee income in the window (stonkfun.xyz daily figures). The revenue shown here comes from DefiLlama, so the multiple without it is an estimate.")
     if t == 'devfile':
         j = json.load(open(os.path.join(ROOT, 'site', 'data', p['revenue']['file'])))
         days = {r['d']: r for r in j['daily']}
         if all(d in days and days[d].get('ownTokenVolUsd') is not None and days[d].get('volumeUsd') for d in win):
+            if over([(d, days[d]['ownTokenVolUsd'], days[d]['volumeUsd']) for d in win], 'volume'):
+                return None
             own, pad7 = sum(days[d]['ownTokenVolUsd'] for d in win), sum(days[d]['volumeUsd'] for d in win)
-            return ok(own / pad7, 'volume', False, f"{tick} traded ${own:,.0f} of the pad's ${pad7:,.0f} volume in the window ({p['revenue']['site']} indexer). Revenue is assumed to follow volume.")
+            src = j.get('volumeSource') or (p['revenue']['site'] + ' indexer')
+            return ok(own / pad7, 'volume', False, f"{tick} traded ${own:,.0f} of the pad's ${pad7:,.0f} volume in the window ({src}). Revenue is assumed to follow volume.")
         if any(d not in days or days[d].get('ownTokenUsd') is None for d in win) or not x['rev7']:
             return None
         own = sum(days[d]['ownTokenUsd'] for d in win)
+        if over([(d, days[d]['ownTokenUsd'], days[d].get('revenueUsd', days[d]['ownTokenUsd'])) for d in win], 'revenue'):
+            return None
         return ok(own / x['rev7'], 'revenue', True, f"${own:,.0f} of the window's ${x['rev7']:,.0f} revenue was the fee on trades of {tick} itself ({p['revenue']['site']}, per coin).")
     return None
 
@@ -1132,7 +1149,7 @@ def main():
 
     # --- how much of each pad's activity is trading of its own token, and the multiple without it
     for x, p in zip(plats, platforms):
-        ts = safe(lambda: token_share(p, x, top.get(x['id']) or {}, win))
+        ts = safe(lambda: token_share(p, x, top.get(x['id']) or {}, win, checks))
         if ts and (p.get('tokenShare') or {}).get('type') in ('topcoins', 'pons'):
             v = token_pool_check(p, top.get(x['id']) or {}, checks)
             if v:                      # how much of the token's trading is on venues that pay the pad nothing

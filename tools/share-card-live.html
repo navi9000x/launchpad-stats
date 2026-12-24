@@ -14,13 +14,15 @@ h1{font-size:50px;line-height:1;margin:0;font-weight:800;letter-spacing:-.02em}
 .win{font-size:19px;color:#A1A1AA;margin-top:10px}
 .upd{font-size:16px;color:#A1A1AA;text-align:right}
 .upd b{display:block;color:#F4F4F5;font-size:22px;margin-top:4px}
-table{width:100%;border-collapse:collapse;margin-top:26px;font-variant-numeric:tabular-nums}
-th{font-size:14px;font-weight:600;letter-spacing:.08em;color:#A1A1AA;text-align:right;padding:0 12px 10px}
+table{width:100%;border-collapse:collapse;margin-top:22px;font-variant-numeric:tabular-nums}
+th{font-size:13px;font-weight:600;letter-spacing:.07em;color:#A1A1AA;text-align:right;padding:0 10px 9px;white-space:nowrap}
+th.lead{color:#F4F4F5}
 th:first-child,td:first-child{text-align:left}
-td{font-size:25px;font-weight:700;text-align:right;padding:12px;border-top:1px solid #34343A}
+td{font-size:24px;font-weight:700;text-align:right;padding:8.5px 10px;border-top:1px solid #34343A;white-space:nowrap}
+td.dim{color:#A1A1AA;font-weight:600}
 td:first-child{border-left:5px solid var(--c);padding-left:16px}
 .pn{display:flex;align-items:center;gap:12px}
-.pn img{width:38px;height:38px;border-radius:9px;object-fit:cover}
+  .pn img{width:34px;height:34px;border-radius:9px;object-fit:cover}
 .foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between}
 .by{display:flex;align-items:center;gap:14px}
 .by img{width:56px;height:56px;border-radius:50%;border:3px solid #34343A}
@@ -34,9 +36,9 @@ td:first-child{border-left:5px solid var(--c);padding-left:16px}
     <div><h1>Launchpad scorecard</h1><div class="win" id="win">Last 7 full days</div></div>
     <div class="upd">Updated hourly<b id="upd"></b></div>
   </div>
-  <table><thead><tr><th>LAUNCHPAD</th><th>7D REVENUE</th><th>MARKET CAP</th><th>MCAP / YEARLY REV</th><th>SUPPLY BURNED</th></tr></thead><tbody id="rows"></tbody></table>
+  <table><thead><tr><th>LAUNCHPAD</th><th>7D REVENUE</th><th>MARKET CAP</th><th class="lead">MULTIPLE W/O TOKEN</th><th>WITH TOKEN</th><th>BURNED</th></tr></thead><tbody id="rows"></tbody></table>
   <div class="foot">
-    <div class="by"><img src="../site/assets/pfp.jpg" alt=""><div><b>by @navi9000x</b><span>Revenue, valuation, burns · cross-checked</span></div></div>
+    <div class="by"><img src="../site/assets/pfp.jpg" alt=""><div><b>by @navi9000x</b><span>Multiple = market cap ÷ yearly revenue · lower is cheaper</span></div></div>
     <div class="url">navi9000x.github.io/launchpad-stats</div>
   </div>
 </div>
@@ -52,8 +54,10 @@ fetch('../site/data/latest.json').then(r => r.json()).then(D => {
   const t = new Date(D.generatedAt);
   const f = o => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', ...o}).format(t);
   document.getElementById('upd').textContent = `${f({month: 'short', day: 'numeric'})}, ${f({hour: 'numeric', minute: '2-digit'})} CT`;
-  const P = [...D.platforms].sort((a, b) => b.rev7 - a.rev7).slice(0, 5);
-  document.getElementById('rows').innerHTML = P.map(p => `<tr><td style="--c:${p.color}"><span class="pn"><img src="../site/${esc(p.logo)}" alt="">${esc(p.name)}</span></td><td>${short(p.rev7)}</td><td>${short(p.mcap)}</td><td>${p.multiple == null ? 'n/a' : p.multiple.toFixed(p.multiple < 10 ? 2 : 1) + 'x'}</td><td>${p.burn && p.burn.share != null ? (p.burn.share * 100).toFixed(1) + '%' : 'n/a'}</td></tr>`).join('');
+  const lead = p => p.multipleEx ?? p.multiple ?? Infinity;
+  const P = [...D.platforms].sort((a, b) => lead(a) - lead(b)).slice(0, 6);
+  const x = v => v == null ? 'n/a' : v.toFixed(v < 10 ? 2 : 1) + 'x';
+  document.getElementById('rows').innerHTML = P.map(p => `<tr><td style="--c:${p.color}"><span class="pn"><img src="../site/${esc(p.logo)}" alt="">${esc(p.name)}</span></td><td>${short(p.rev7)}</td><td>${short(p.mcap)}</td><td>${x(p.multipleEx)}</td><td class="dim">${x(p.multiple)}</td><td class="dim">${p.burn && p.burn.share != null ? (p.burn.share * 100).toFixed(1) + '%' : 'n/a'}</td></tr>`).join('');
   document.body.dataset.ready = '1';
 });
 }

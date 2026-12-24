@@ -463,4 +463,23 @@ assert collect.meta_image('data:application/json;base64,' + _b64.b64encode(_meta
 assert collect.meta_image('data:application/json,' + urllib.parse.quote(_json.dumps({'image': 'https://x.test/a.png'}))) == 'https://x.test/a.png'
 assert collect.ipfs_http('ipfs://bafyabc/logo.png') == 'https://ipfs.io/ipfs/bafyabc/logo.png' and collect.meta_image('ftp://nope') == ''
 print('PASS: on-chain logo metadata')
+
+# a pad's own token above the whole pad on a day: the pad total is missing trades, so no share and a warning
+_json.dump({'daily': [{'d': _W[0], 'ownTokenVolUsd': 1300.0, 'volumeUsd': 50.0}, {'d': _W[1], 'ownTokenVolUsd': 80.0, 'volumeUsd': 9000.0}]}, open(_f, 'w'))
+_ck2 = []
+assert collect.token_share(_P('devfile'), {'rev7': 100.0}, {}, _W, _ck2) is None and _ck2 and _ck2[-1]['status'] == 'warn' and _W[0] in _ck2[-1]['detail'], _ck2
+_json.dump({'daily': [{'d': _W[0], 'ownTokenVolUsd': 200.0, 'volumeUsd': 1000.0}, {'d': _W[1], 'ownTokenVolUsd': 80.0, 'volumeUsd': 1000.0}], 'volumeSource': 'candles of every coin'}, open(_f, 'w'))
+_ck2 = []
+_tsr = collect.token_share(_P('devfile'), {'rev7': 100.0}, {}, _W, _ck2); assert _tsr['pct'] == .14 and not _ck2 and 'candles of every coin' in _tsr['how']
+_os.remove(_f)
+print('PASS: own token above the pad total is refused')
+
+# HOOKIT pad volume from coin candles: decimals and prices per quote asset, summed per hour
+import dev_hookit as _dh
+_hrs, _skip = _dh.hours_usd({'a': [{'t': 7200, 'vQuote': str(2 * 10 ** 18)}, {'t': 10800, 'vQuote': str(10 ** 18)}],
+                             'b': [{'t': 7200 + 5, 'vQuote': str(3 * 10 ** 6)}], 'c': [{'t': 7200, 'vQuote': '5'}], 'd': [{'t': 7200, 'vQuote': '5'}]},
+                            {'a': 'eth', 'b': 'usd', 'c': 'odd', 'd': 'nopx'}, {'eth': 18, 'usd': 6, 'nopx': 18},
+                            lambda q, d: {'eth': 1500.0, 'usd': 1.0}.get(q))
+assert _hrs == {7200: 3003.0, 10800: 1500.0} and set(_skip) == {'c', 'd'}, (_hrs, _skip)
+print('PASS: pad volume from coin candles')
 print('ALL TESTS PASSED')

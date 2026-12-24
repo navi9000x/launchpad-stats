@@ -176,6 +176,127 @@ def price_history(addr, cache, today, info):
     return {}, None, '; '.join(tried) or 'no source'
 
 
+VOL = os.path.join(ROOT, 'site', 'data', 'dev_hookit_vol.json')
+VOL_V = 1
+KEEP_DAYS = 40           # hourly pad totals kept this long
+SWEEP_GAP_H = 22         # an hourly sweep only sees coins traded in the last 24h; a longer gap means a full re-read
+
+
+def fetch_candles(addrs, limit, workers=5):
+    """Hourly candles for many coins, a few requests at a time with retries. Returns ({address: candles}, [failed])."""
+    from concurrent.futures import ThreadPoolExecutor
+    def one(a):
+        for k in range(4):
+            try:
+                return a, collect.get(IDX + f'/v1/tokens/{a}/candles?interval=1h&limit={limit}', tries=1).get('candles') or []
+            except Exception:  # noqa: BLE001
+                time.sleep(1.5 * (k + 1))
+        return a, None
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        res = list(ex.map(one, addrs))
+    return {a: c for a, c in res if c is not None}, [a for a, c in res if c is None]
+
+
+def hours_usd(candles, quote_of, dec, price):
+    """USD traded per hour across coins. candles {coin: [{t, vQuote}]}, quote_of {coin: quote asset},
+    dec {quote: decimals}, price(quote, day) -> usd or None. Returns ({hourStart: usd}, {coins skipped: reason})."""
+    out, skipped = {}, {}
+    for a, cs in candles.items():
+        q = quote_of.get(a)
+        if q not in dec:
+            skipped[a] = 'no decimals for its quote asset'
+            continue
+        for c in cs:
+            v = int(c.get('vQuote') or 0)
+            if not v:
+                continue
+            px = price(q, day(c['t']))
+            if px is None:
+                skipped[a] = 'no price for its quote asset'
+                break
+            h = int(c['t']) - int(c['t']) % 3600
+            out[h] = out.get(h, 0.0) + v / 10 ** dec[q] * px
+    return out, skipped
+
+
+def quote_decimals(q):
+    """decimals() of a quote asset, read from Ink."""
+    import evm
+    raw = evm.Rpc(collect.EVM_RPCS['ink'], pause=0.25, timeout=15).call('eth_call', [{'to': q, 'data': '0x313ce567'}, 'latest'], tries=2)
+    n = int(raw, 16)
+    if not 0 <= n <= 36:
+        raise RuntimeError(f'odd decimals {n}')
+    return n
+
+
+def pad_hours(now, pools, prices, dec, price_more, out):
+    """Pad volume per hour, built from every coin's hourly candles (the indexer's own daily totals leave out
+    whole pools). Finished hours are cached in dev_hookit_vol.json; each run re-reads the coins traded in the
+    last 24h, and a full read of every coin happens on the first run or after a gap.
+    Returns (hours {ts: usd}, covered_from ts, complete bool, time of the last complete read)."""
+    store = load(VOL, {})
+    nowts = int(now.timestamp())
+    full = store.get('v') != VOL_V or not store.get('from') or nowts - int(store.get('asOf') or 0) > SWEEP_GAP_H * 3600
+    hours = {} if full else {int(k): v for k, v in (store.get('hours') or {}).items()}
+    known = dict(store.get('dec') or {})
+    rows = [t for t in pools if (t.get('contractAddress') or '')]
+    quote_of = {t['contractAddress'].lower(): (t.get('quoteAddress') or '').lower() for t in rows}
+    spot = {(t.get('quoteAddress') or '').lower(): collect.num(t.get('quoteUsd')) for t in rows}
+    vol24 = {t['contractAddress'].lower(): collect.num(t.get('volume24h')) or 0.0 for t in rows}
+    if full:
+        want = list(quote_of)
+    else:                                   # coins traded in the last 24h, biggest first, down to 99.95% of the volume
+        act = sorted((a for a in vol24 if vol24[a] > 0), key=lambda a: -vol24[a])
+        tot, run, want = sum(vol24[a] for a in act), 0.0, []
+        for a in act:
+            want.append(a)
+            run += vol24[a]
+            if run >= tot * 0.9995:
+                break
+        if HKT not in want and HKT in quote_of:
+            want.append(HKT)
+    for q in sorted({quote_of[a] for a in want}):
+        if q not in dec:
+            if q not in known:
+                try:
+                    known[q] = quote_decimals(q)
+                except Exception as e:  # noqa: BLE001
+                    out['notes'].append(f'decimals {q}: {str(e)[:80]}')
+            if q in known:
+                dec[q] = known[q]
+        if q not in prices:
+            price_more(q)
+    def price(q, d):
+        px = px_on(prices.get(q) or {}, d)
+        return px if px is not None else (spot.get(q) if d >= (now.date() - dt.timedelta(days=7)).isoformat() else None)
+    cands, failed = fetch_candles(want, 1000 if full else 48)
+    new, skipped = hours_usd(cands, quote_of, dec, price)
+    lost = sum(vol24.get(a, 0.0) for a in list(failed) + list(skipped))
+    tot24 = sum(vol24.values()) or 1.0
+    complete = lost / tot24 < 0.005 and bool(cands)
+    cut = nowts - 23 * 3600
+    for h, v in new.items():
+        if full:
+            hours[h] = v
+        elif h >= cut:
+            hours[h] = max(hours.get(h, 0.0), v)      # each read is a subset of the coins, so the larger total is the closer one
+    keep = nowts - KEEP_DAYS * 86400
+    hours = {h: round(v, 2) for h, v in hours.items() if h >= keep}
+    frm = keep if full else max(int(store.get('from') or keep), keep)
+    if full and not complete:
+        frm = None                                   # a failed full read covers nothing
+    st = {'v': VOL_V, 'from': frm, 'asOf': nowts if complete else store.get('asOf') if not full else None,
+          'dec': known, 'hours': {str(h): hours[h] for h in sorted(hours)}}
+    with open(VOL, 'w') as f:
+        json.dump(st, f, separators=(',', ':'))
+    out['padVolume'] = {'read': 'every coin' if full else 'coins traded in the last 24h', 'coins': len(want), 'failed': len(failed),
+                        'skipped': len(skipped), 'complete': complete}
+    out['checks'].append({'check': 'Pad volume from coin candles', 'status': 'ok' if complete else 'warn',
+                          'detail': f"Read {len(cands)} of {len(want)} coins ({'every coin' if full else 'those traded in the last 24h'}); "
+                                    f"{len(failed)} failed, {len(skipped)} could not be priced, about ${lost:,.0f} of 24h volume not counted."})
+    return hours, frm, complete, int(st['asOf'] or 0)
+
+
 def px_on(closes, d):
     """Close on day d, else the nearest earlier close within 7 days (thin pools skip days)."""
     if d in closes:
@@ -209,14 +330,23 @@ def main():
         out['errors'].append(f'stats: {e}')
         st = None
 
-    daily, unpriced = [], {}
+    try:
+        L = collect.get('https://www.hookit.fun/api/launches')
+        if isinstance(L, dict):
+            out['launchesKeys'] = sorted(L.keys())[:20]
+            L = next((v for v in L.values() if isinstance(v, list) and v and isinstance(v[0], dict)), [])
+    except Exception as e:  # noqa: BLE001
+        out['errors'].append(f'launches: {e}')
+        L = None
+
+    daily, unpriced, prices, dec = [], {}, {}, {}
     if st:
         quotes = set()
         for r in st.get('daily') or []:
             for q in r.get('quotes') or []:
                 quotes.add(q['quote'].lower())
         info = gt_info(sorted(quotes | {WETH}))
-        prices, srcs = {}, {}
+        srcs = {}
         for q in sorted(quotes):
             closes, src, err = price_history(q, cache, today, info)
             prices[q] = closes
@@ -242,6 +372,38 @@ def main():
                     est = True
             daily.append({'d': d, 'trades': r.get('trades'), 'volumeUsd': round(usd, 2),
                           'revenueUsd': round(usd * REV_SHARE, 2), 'unpriced': missing, 'estimate': est})
+        for r0 in st.get('daily') or []:
+            for q in r0.get('quotes') or []:
+                dec[q['quote'].lower()] = int(q.get('quoteDecimals') or 18)
+
+        # --- the pad's real volume: every coin's hourly candles. The indexer's daily totals above leave out whole pools
+        # (most coins not paired with ETH before Dec 23, and $HKT's own pool), so they are kept only for reference.
+        try:
+            def price_more(q):
+                closes, src, err = price_history(q, cache, today, gt_info([q]))
+                prices[q] = closes
+                srcs[q] = {'symbol': (cache.get(q) or {}).get('symbol'), 'source': src, 'estimate': bool((cache.get(q) or {}).get('estimate'))}
+                if err:
+                    out['notes'].append(f'price {q}: {err}')
+            hours, frm, complete, asof = pad_hours(now, L or [], prices, dec, price_more, out) if L else ({}, None, False, 0)
+            byday = {}
+            for h, v in hours.items():
+                byday[day(h)] = byday.get(day(h), 0.0) + v
+            for r in daily:
+                t0 = int(dt.datetime.fromisoformat(r['d']).replace(tzinfo=UTC).timestamp())
+                r['indexerVolumeUsd'] = r['volumeUsd']
+                if frm and frm <= t0 and asof >= min(t0 + 86400, int(now.timestamp())):
+                    r['volumeUsd'] = round(byday.get(r['d'], 0.0), 2)
+                    r['revenueUsd'] = round(r['volumeUsd'] * REV_SHARE, 2)
+                    r['volumeFrom'] = 'candles'
+                else:
+                    r['volumeFrom'] = 'indexer'
+            out['hours7'] = round(sum(v for h, v in hours.items() if h >= now.timestamp() - 7 * 86400), 2) if frm and complete and frm <= now.timestamp() - 7 * 86400 else None
+            out['volumeSource'] = "hookit.fun indexer, hourly candles of every coin"
+        except Exception as e:  # noqa: BLE001
+            out['errors'].append(f'pad volume: {str(e)[:160]}')
+            for r in daily:
+                r['volumeFrom'] = 'indexer'
         out['tradesIndexed'] = st.get('tradesIndexed')
         out['tokensIndexed'] = st.get('tokensIndexed')
     out['daily'] = daily
@@ -257,7 +419,7 @@ def main():
         first = day(min(c['t'] for c in cs) + 86399)          # first UTC day the candles cover in full
         for r in daily:
             px = px_on(eth, r['d'])
-            if r['d'] >= first and px is not None:
+            if r['d'] >= first and px is not None and r.get('volumeFrom') == 'candles':
                 r['ownTokenVolUsd'] = round(own.get(r['d'], 0.0) * px, 2)
         out['ownTokenFrom'] = first
     except Exception as e:  # noqa: BLE001
@@ -309,10 +471,8 @@ def main():
 
     # --- cross-check: HOOKIT's own 24h volume per coin vs DexScreener
     try:
-        L = collect.get('https://www.hookit.fun/api/launches')
-        if isinstance(L, dict):
-            out['launchesKeys'] = sorted(L.keys())[:20]
-            L = next((v for v in L.values() if isinstance(v, list) and v and isinstance(v[0], dict)), [])
+        if L is None:
+            raise RuntimeError('coin list not available')
         rows = []
         for t in L or []:
             addr = (t.get('contractAddress') or t.get('address') or '').lower()
@@ -330,10 +490,6 @@ def main():
         out['topCoins'] = rows[:10]
         out['pad24'] = out['launchesVolume24hUsd']
         # 7 days per coin from the indexer's hourly candles (volume in the coin's quote asset, at that asset's price now)
-        dec = {}
-        for r0 in (st or {}).get('daily') or []:
-            for q in r0.get('quotes') or []:
-                dec[q['quote'].lower()] = int(q.get('quoteDecimals') or 18)
         cut = now.timestamp() - 7 * 86400
         for c in out['topCoins']:
             try:
@@ -343,19 +499,8 @@ def main():
                 c['volume7dUsd'] = round(sum(int(x['vQuote']) for x in cs if x['t'] >= cut) / 10 ** dec[c['quote']] * c['quoteUsd'], 2)
             except Exception as e:  # noqa: BLE001
                 out['notes'].append(f"7d volume {c['symbol']}: {str(e)[:80]}")
-        # the pad's rolling 7 days, same way: indexer volume per quote asset at today's prices
-        try:
-            w7 = ((st or {}).get('windows') or {}).get('7d') or {}
-            tot, ok7 = 0.0, bool(w7.get('quotes'))
-            for q in w7.get('quotes') or []:
-                px = px_on(prices.get(q['quote'].lower()) or {}, today)
-                amt = int(q.get('volumeQuote') or 0) / 10 ** int(q.get('quoteDecimals') or 18)
-                if px is None and amt:
-                    ok7 = ok7 and amt * 1 < 1        # an unpriced asset with real volume: no total
-                tot += amt * (px or 0)
-            out['pad7'] = round(tot, 2) if ok7 and tot else None
-        except Exception:  # noqa: BLE001
-            out['pad7'] = None
+        # the pad's rolling 7 days: the hourly totals built from every coin's candles (none when that read is incomplete)
+        out['pad7'] = out.get('hours7') or None
         out['launchesSample'] = sorted((L or [{}])[0].keys()) if L else []
         if rows:
             dp = collect.get('https://api.dexscreener.com/tokens/v1/ink/' + ','.join(r['address'] for r in rows[:10])) or []
