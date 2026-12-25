@@ -589,6 +589,11 @@ def build_from_site(now):
         r['volume7dUsd'] = round(v7.get(p['token'].lower()) or 0, 2)
         r['name'] = p.get('name') or ''
     out['topCoins'] = rows
+    v24 = {p['token'].lower(): ((p.get('now') or {}).get('closed') or [0])[0] for p in d24.get('pools') or []}
+    out['weekCoins'] = [{'address': p['token'], 'symbol': p.get('symbol'), 'name': p.get('name') or '',
+                         'volume7dUsd': round(((p.get('now') or {}).get('closed') or [0])[0], 2), 'volume24hUsd': round(v24.get(p['token'].lower()) or 0, 2)}
+                        for p in sorted(d7.get('pools') or [], key=lambda p: -((p.get('now') or {}).get('closed') or [0])[0])[:10]
+                        if ((p.get('now') or {}).get('closed') or [0])[0] > 0]
     out['pad24'] = round(sum(((p.get('now') or {}).get('closed') or [0])[0] for p in d24.get('pools') or []), 2)
     out['pad7'] = round(sum(v7.values()), 2)
     both = [r for r in rows if r['dexscreener24hUsd']]

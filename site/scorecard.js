@@ -249,7 +249,9 @@ function topCoins() {
   const key = tc.per, sk = key === 'v24' ? 'share24' : 'share7';
   // 7 days: a full figure where there is one, otherwise the days recorded so far (shown with a +)
   const val = c => key === 'v24' ? c.v24 : (c.v7 != null ? c.v7 : c.v7p);
-  const rows = [...t.coins].filter(c => val(c) != null).sort((a, b) => val(b) - val(a)).slice(0, 4);
+  // 7 days ranks the week's coins (a wider pool than today's list); 24h ranks today's
+  const pool = key === 'v7' && t.week && t.week.length ? t.week : t.coins;
+  const rows = [...pool].filter(c => val(c) != null).sort((a, b) => val(b) - val(a)).slice(0, 10);
   const partial = key === 'v7' && rows.some(c => c.v7 == null);
   const anyShare = rows.some(c => c[sk] != null);
   const anyCap = rows.some(c => c.mcap);
@@ -330,7 +332,7 @@ function meth() {
 <p><b>StonkFun's latest finished day</b> can be an estimate for a few hours after midnight UTC: stonkfun.xyz posts the day before DefiLlama does, so the site uses stonkfun.xyz's gross fees times DefiLlama's net-to-gross ratio from the prior 7 days, marked "est.", and swaps in DefiLlama's figure when it arrives.</p>
 <p><b>Price change</b> is CoinGecko's 7-day and 30-day token price change. Revenue growth compares the latest 7 or 30 days with the 7 or 30 days before.</p>
 <p><b>What changed</b> compares the latest 7-day window with the one ending a day earlier, plus records and the largest 24-hour market cap move.</p>
-<p><b>Top coins</b> ranks each launchpad's coins by trading volume as the launchpad reports it, over the last 24 hours or 7 days. Share = the coin's volume ÷ the launchpad's own total volume over the same period, shown only where the launchpad publishes a comparable total. Revenue per coin isn't published by most of these launchpads, so it isn't shown in this table.</p>
+<p><b>Top coins</b> ranks each launchpad's top 10 coins by trading volume as the launchpad reports it, over the last 24 hours or 7 days. The 7-day list is ranked by the week's volume, so it can hold coins that are quiet today. Etchy, HOOKIT and Quadra publish each coin's trades, so their week is complete. Montra, PONS and StonkFun only publish a 24-hour figure per coin, so the site saves each pad's 20 busiest coins every hour and adds the days up; a coin missing some days shows a "+" and the number of days counted, and its real week is at least that. Share = the coin's volume ÷ the launchpad's own total volume over the same period, shown only where the launchpad publishes a comparable total. Revenue per coin isn't published by most of these launchpads, so it isn't shown in this table.</p>
 <p><b>Buy links</b> go to each coin's page on pump.fun. Links don't affect any numbers. Not financial advice.</p>
 <p><b>Sources.</b> Every figure is pulled hourly from the places below. Market caps and price changes for all pads are from CoinGecko, cross-checked against DexScreener.</p><ul style="margin:0 0 12px 18px;padding:0">${src}</ul>
 <p><b>Not included:</b> trading volume. Volume definitions differ too much between platforms and pools to compare fairly, so this page tracks revenue only.</p>`;

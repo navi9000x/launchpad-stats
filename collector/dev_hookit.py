@@ -219,6 +219,51 @@ def hours_usd(candles, quote_of, dec, price):
     return out, skipped
 
 
+def coin_usd(cs, q, dec, price, since):
+    """USD one coin traded since a time, from its hourly candles. None when its quote asset has no decimals or price."""
+    if q not in dec:
+        return None
+    tot = 0.0
+    for c in cs:
+        v = int(c.get('vQuote') or 0)
+        if v and c['t'] >= since:
+            px = price(q, day(c['t']))
+            if px is None:
+                return None
+            tot += v / 10 ** dec[q] * px
+    return tot
+
+
+WEEK_KEEP_USD = 5000     # coins with at least this much in a week are remembered between runs
+
+
+def week_coins(now, ctx, store_week, n=10):
+    """The pad's top coins by volume over the rolling 7 days. Coins read this run are exact. A coin that was big
+    earlier in the week but has not traded in the last 24h is not in this run's read, so the remembered ones that
+    could still make the list are read again. Returns (rows [(address, usd)], {address: usd} for every coin read, new store)."""
+    since = int(now.timestamp()) - 7 * 86400
+    v7 = {}
+    for a, cs in ctx['cands'].items():
+        v = coin_usd(cs, ctx['quote_of'].get(a), ctx['dec'], ctx['price'], since)
+        if v is not None:
+            v7[a] = v
+    ranked = sorted(v7.values(), reverse=True)
+    floor = ranked[n - 1] if len(ranked) >= n else 0.0
+    old = {a: w for a, w in (store_week or {}).items() if a not in v7 and a in ctx['quote_of']
+           and int(w.get('t') or 0) >= since and (w.get('v7') or 0) > floor}
+    if old:
+        again, _ = fetch_candles(sorted(old, key=lambda a: -old[a]['v7'])[:20], 200)
+        for a, cs in again.items():
+            v = coin_usd(cs, ctx['quote_of'].get(a), ctx['dec'], ctx['price'], since)
+            if v is not None:
+                v7[a] = v
+    keep = {a: {'t': int(now.timestamp()), 'v7': round(v, 2)} for a, v in v7.items() if v >= WEEK_KEEP_USD}
+    for a, w in (store_week or {}).items():          # remembered coins not read this run stay until their week has passed
+        if a not in keep and a not in v7 and int(w.get('t') or 0) >= since:
+            keep[a] = w
+    return sorted(v7.items(), key=lambda kv: -kv[1])[:n], v7, keep
+
+
 def quote_decimals(q):
     """decimals() of a quote asset, read from Ink."""
     import evm
@@ -269,7 +314,7 @@ def pad_hours(now, pools, prices, dec, price_more, out):
     def price(q, d):
         px = px_on(prices.get(q) or {}, d)
         return px if px is not None else (spot.get(q) if d >= (now.date() - dt.timedelta(days=7)).isoformat() else None)
-    cands, failed = fetch_candles(want, 1000 if full else 48)
+    cands, failed = fetch_candles(want, 1000 if full else 200)
     new, skipped = hours_usd(cands, quote_of, dec, price)
     lost = sum(vol24.get(a, 0.0) for a in list(failed) + list(skipped))
     tot24 = sum(vol24.values()) or 1.0
@@ -286,7 +331,12 @@ def pad_hours(now, pools, prices, dec, price_more, out):
     if full and not complete:
         frm = None                                   # a failed full read covers nothing
     st = {'v': VOL_V, 'from': frm, 'asOf': nowts if complete else store.get('asOf') if not full else None,
-          'dec': known, 'hours': {str(h): hours[h] for h in sorted(hours)}}
+          'dec': known, 'hours': {str(h): hours[h] for h in sorted(hours)}, 'week': store.get('week') or {}}
+    try:
+        top, v7, st['week'] = week_coins(now, {'cands': cands, 'quote_of': quote_of, 'dec': dec, 'price': price}, st['week'])
+        out['_week'], out['_v7'] = top, v7
+    except Exception as e:  # noqa: BLE001
+        out['notes'].append(f'week coins: {str(e)[:120]}')
     with open(VOL, 'w') as f:
         json.dump(st, f, separators=(',', ':'))
     out['padVolume'] = {'read': 'every coin' if full else 'coins traded in the last 24h', 'coins': len(want), 'failed': len(failed),
@@ -485,6 +535,17 @@ def main():
                 rows.append({'address': addr, 'symbol': t.get('ticker') or t.get('symbol') or '', 'volume24hUsd': round(v, 2),
                              'name': t.get('name') or '', 'image': (lambda u: u if u.startswith(('https://', 'ipfs://')) else ('https://www.hookit.fun' + u if u.startswith('/') else ''))(str(t.get('image') or '')),
                              'mcap': collect.num(t.get('marketCap')), 'quote': (t.get('quoteAddress') or '').lower(), 'quoteUsd': qu})
+        byaddr = {r['address']: r for r in rows}
+        for t in L or []:                 # coins with no trades in the last 24h can still be in the week's top 10
+            a = (t.get('contractAddress') or t.get('address') or '').lower()
+            if a and a not in byaddr:
+                byaddr[a] = {'address': a, 'symbol': t.get('ticker') or t.get('symbol') or '', 'volume24hUsd': 0.0, 'name': t.get('name') or '',
+                             'image': (lambda u: u if u.startswith(('https://', 'ipfs://')) else ('https://www.hookit.fun' + u if u.startswith('/') else ''))(str(t.get('image') or '')),
+                             'mcap': collect.num(t.get('marketCap'))}
+        week, v7x = out.pop('_week', None), out.pop('_v7', {})
+        if week:
+            out['weekCoins'] = [dict({k: byaddr[a].get(k) for k in ('address', 'symbol', 'name', 'image', 'mcap', 'volume24hUsd')}, volume7dUsd=round(v, 2))
+                                for a, v in week if a in byaddr and v > 0]
         rows.sort(key=lambda r: -r['volume24hUsd'])
         out['launchesVolume24hUsd'] = round(sum(r['volume24hUsd'] for r in rows), 2)
         out['topCoins'] = rows[:10]
@@ -497,6 +558,8 @@ def main():
                     continue
                 cs = collect.get(IDX + f"/v1/tokens/{c['address']}/candles?interval=1h&limit=200").get('candles') or []
                 c['volume7dUsd'] = round(sum(int(x['vQuote']) for x in cs if x['t'] >= cut) / 10 ** dec[c['quote']] * c['quoteUsd'], 2)
+                if c['address'] in v7x:      # the same figure the week's list uses (each day at that day's price)
+                    c['volume7dUsd'] = round(v7x[c['address']], 2)
             except Exception as e:  # noqa: BLE001
                 out['notes'].append(f"7d volume {c['symbol']}: {str(e)[:80]}")
         # the pad's rolling 7 days: the hourly totals built from every coin's candles (none when that read is incomplete)
@@ -517,6 +580,7 @@ def main():
     except Exception as e:  # noqa: BLE001
         out['errors'].append(f'launches: {e}')
 
+    out.pop('_week', None); out.pop('_v7', None)
     with open(OUT, 'w') as f:
         json.dump(out, f, separators=(',', ':'))
     with open(PRICES, 'w') as f:

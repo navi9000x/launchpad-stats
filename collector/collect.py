@@ -370,7 +370,7 @@ def mcap_of(o):
 
 
 def coins_etchy(p):
-    lst = get('https://api.etchy.fun/api/coins?sort=volume&limit=20')['coins']
+    lst = get('https://api.etchy.fun/api/coins?sort=volume&limit=30')['coins']
     lst += get('https://api.etchy.fun/api/coins?sort=mcap&limit=8')['coins']
     seen, out = set(), []
     now = dt.datetime.now(dt.timezone.utc).timestamp()
@@ -410,7 +410,7 @@ def coins_stonkfun(p):
 
 
 def coins_pons(p):
-    items = get('https://ponsfamily.com/api/launches?sort=volume24h&limit=12')['items']
+    items = get('https://ponsfamily.com/api/launches?sort=volume24h&limit=%d' % SNAP_N)['items']
     # With sort=volume24h, PONS puts the 24h figure in rankedVolumeUsd (volumeUsd is all-time there).
     def art(a):
         a = a or ''
@@ -424,7 +424,7 @@ def coins_pons(p):
 
 
 def coins_montra(p):
-    toks = get('https://api.montramarkets.xyz/api/tokens?sort=volume&limit=12')['tokens']
+    toks = get('https://api.montramarkets.xyz/api/tokens?sort=volume&limit=%d' % SNAP_N)['tokens']
     return [{'id': x['address'].lower(), 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': float(x.get('volume24hUsd') or 0),
              'platform': x['address'].lower() == p['contract']['address'].lower(), 'address': x['address'].lower(), 'image': x.get('imageUrl') or '',
              'mcap': mcap_of(x)}
@@ -452,6 +452,10 @@ def fill_mcaps(coins, chain):
 
 
 _DEVPAD = {}
+_DEVWEEK = {}
+SNAP_N = 20        # coins per pad whose 24h volume is saved each hour (the week's ranking is built from these)
+LIST_N = 12        # coins kept for the 24h table
+WEEK_N = 10        # coins in the week's table
 
 
 def coins_devfile(p):
@@ -459,6 +463,9 @@ def coins_devfile(p):
     j = json.load(open(os.path.join(ROOT, 'site', 'data', p['revenue']['file'])))
     me = p['contract']['address'].lower()
     _DEVPAD[p['id']] = (j.get('pad24'), j.get('pad7'))
+    _DEVWEEK[p['id']] = [{'id': c['address'].lower(), 'symbol': c.get('symbol') or '', 'name': c.get('name') or '', 'v24': float(c.get('volume24hUsd') or 0),
+                          'v7': c.get('volume7dUsd'), 'platform': c['address'].lower() == me, 'address': c['address'].lower(),
+                          'image': c.get('image') or '', 'mcap': c.get('mcap')} for c in j.get('weekCoins') or []]
     return [{'id': c['address'].lower(), 'symbol': c.get('symbol') or '', 'name': c.get('name') or '', 'v24': float(c['volume24hUsd']),
              'v7': c.get('volume7dUsd'), 'platform': c['address'].lower() == me, 'address': c['address'].lower(),
              'image': c.get('image') or '', 'mcap': c.get('mcap')} for c in j.get('topCoins') or [] if c.get('volume24hUsd')]
@@ -676,11 +683,15 @@ def update_top_coins(platforms, now, prev_top, checks):
             due = (now - dt.datetime.fromisoformat(h['last'])).total_seconds() >= ETCHY_COIN_EVERY_H * 3600 - 600
         try:
             if due:
-                coins = sorted(COINS[t](p), key=lambda c: -c['v24'])[:12]
-                fill_mcaps(coins, (p.get('contract') or {}).get('chain'))
-                h['list'], h['last'] = coins, now.isoformat()
-                for c in coins:
-                    h['coins'].setdefault(c['id'], {})[stamp] = c['v24']
+                allc = sorted(COINS[t](p), key=lambda c: -c['v24'])
+                snap = allc[:SNAP_N]
+                fill_mcaps(snap, (p.get('contract') or {}).get('chain'))
+                h['list'], h['last'] = snap[:LIST_N], now.isoformat()
+                h['all'] = allc[:40] if t == 'etchy' else []          # Etchy gives 7 days per coin, so its wider list is the week's pool
+                meta = h.setdefault('meta', {})
+                for c in snap:
+                    h['coins'].setdefault(c['id'], {})[stamp] = round(c['v24'])
+                    meta[c['id']] = {k: c.get(k) for k in ('symbol', 'name', 'platform', 'address', 'image', 'mcap', 'mcapSrc')}
             coins = h['list']
             pad24 = None
             if t in PAD24:
@@ -696,6 +707,7 @@ def update_top_coins(platforms, now, prev_top, checks):
                 if not h[key][cid]:
                     del h[key][cid]
         h['pad'] = {k: v for k, v in h['pad'].items() if k >= cutoff}
+        h['meta'] = {cid: m for cid, m in (h.get('meta') or {}).items() if cid in h['coins']}
         pad7 = tile7(h['pad'], now) if t in PAD24 else None
         if t == 'devfile' and pid in _DEVPAD:
             pad24, pad7 = _DEVPAD[pid]
@@ -705,13 +717,12 @@ def update_top_coins(platforms, now, prev_top, checks):
             k = min(h['pad'], key=lambda s_: abs((dt.datetime.fromisoformat(s_) - at).total_seconds()))
             if abs((dt.datetime.fromisoformat(k) - at).total_seconds()) <= 90 * 60:
                 pad24 = h['pad'][k]
-        rows = []
-        for c in coins:
-            direct = t in ('etchy', 'devfile')             # the source gives a real 7-day figure
+        direct = t in ('etchy', 'devfile')             # the source gives a real 7-day figure
+        def row(c):
             v7 = c.get('v7') if direct else tile7(h['coins'].get(c['id'], {}), now)
             part = (None, 0) if direct or v7 is not None else tile_part(h['coins'].get(c['id'], {}), now)
             addr = c.get('address') or ''
-            rows.append({'symbol': c['symbol'], 'name': c['name'], 'platform': c['platform'], 'v24': round(c['v24'], 2),
+            return ({'symbol': c['symbol'], 'name': c['name'], 'platform': c['platform'], 'v24': round(c['v24'], 2),
                          'img': coin_image(c['id'], c.get('image'), (p.get('contract') or {}).get('chain'), c.get('address'),
                                            hist.setdefault('logos', {}), now.date().isoformat()),
                          'url': 'https://pump.fun/coin/' + addr if re.fullmatch(r'[A-Za-z0-9]{32,44}|0x[0-9a-fA-F]{40}', addr) else None,
@@ -720,9 +731,30 @@ def update_top_coins(platforms, now, prev_top, checks):
                          # not yet a full week of readings: the days recorded so far, as a floor
                          'v7p': round(part[0], 2) if part[1] else None, 'v7d': part[1] or None,
                          'mcap': None if not c.get('mcap') else round(c['mcap']), 'mcapSrc': c.get('mcapSrc'),
-                         'share24': c['v24'] / pad24 if pad24 else None,
+                         'share24': c['v24'] / pad24 if (pad24 and c.get('v24') is not None and c.get('now', True)) else None,
                          'share7': v7 / pad7 if (v7 is not None and pad7) else None})
-        out[pid] = {'asOf': h.get('last'), 'source': (p.get('topcoins') or {}).get('source') or COIN_SRC.get(t, ''), 'pad24': pad24, 'pad7': pad7, 'coins': rows}
+        rows = [row(c) for c in coins]
+        # the week's top coins, ranked by 7-day volume rather than by today's
+        if t == 'devfile':
+            pool = _DEVWEEK.get(pid) or []
+        elif t == 'etchy':
+            pool = h.get('all') or coins
+        else:                                          # every coin saved this week, not only today's list
+            cur = {c['id']: c for c in coins}
+            pool = [cur.get(cid) or dict(h['meta'][cid], id=cid, v24=0.0, now=False) for cid in h['coins'] if cid in cur or cid in (h.get('meta') or {})]
+        def weekval(c):                               # a full 7 days where there is one, else the days saved so far
+            if direct:
+                return c.get('v7') or 0
+            v = tile7(h['coins'].get(c['id'], {}), now)
+            return v if v is not None else tile_part(h['coins'].get(c['id'], {}), now)[0]
+        pool = sorted((c for c in pool if weekval(c) > 0), key=lambda c: -weekval(c))[:WEEK_N]
+        if any(not c.get('mcap') for c in pool):
+            fill_mcaps(pool, (p.get('contract') or {}).get('chain'))
+        wk = [row(c) for c in pool]
+        for r, c in zip(wk, pool):
+            if c.get('now') is False:
+                r['v24'] = None                       # not in today's list: its 24h figure isn't known
+        out[pid] = {'asOf': h.get('last'), 'source': (p.get('topcoins') or {}).get('source') or COIN_SRC.get(t, ''), 'pad24': pad24, 'pad7': pad7, 'coins': rows, 'week': wk}
     # Keep each address's logo; only remove files no list has used for LOGO_KEEP_DAYS.
     import hashlib
     logos = hist.setdefault('logos', {})
