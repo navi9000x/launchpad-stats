@@ -482,4 +482,23 @@ _hrs, _skip = _dh.hours_usd({'a': [{'t': 7200, 'vQuote': str(2 * 10 ** 18)}, {'t
                             lambda q, d: {'eth': 1500.0, 'usd': 1.0}.get(q))
 assert _hrs == {7200: 3003.0, 10800: 1500.0} and set(_skip) == {'c', 'd'}, (_hrs, _skip)
 print('PASS: pad volume from coin candles')
+
+# Etchy's own cut per coin, from its fee table
+assert collect.etchy_rate({'venue': 'PUMP', 'feeMode': 'HOLDERS', 'createdAt': '2026-12-01'}) == 0.25
+assert collect.etchy_rate({'venue': None, 'feeMode': 'CREATOR', 'createdAt': '2026-10-13T00:00:00Z'}) == 1.0
+assert collect.etchy_rate({'venue': None, 'feeMode': 'CREATOR', 'createdAt': '2026-11-19T00:00:00Z'}) == 0.31
+assert collect.etchy_rate({'venue': None, 'feeMode': 'HOLDERS', 'createdAt': '2026-10-14'}) == 0.31
+assert collect.etchy_rate({'venue': None, 'feeMode': 'HOLDERS'}, {'fees': {'etchyPct': 0.6}}) == 0.6
+assert collect.etchy_rate({'venue': 'SOMETHINGNEW'}) is None
+_t0 = int(_dt.datetime.fromisoformat(_W[0]).replace(tzinfo=_dt.timezone.utc).timestamp())
+_gE = collect.get
+collect.get = lambda url, **k: ({'usd': [{'time': _t0 - 90000, 'volume': 999.0}, {'time': _t0 + 60, 'volume': 600.0}, {'time': _t0 + 86400 + 60, 'volume': 400.0}, {'time': _t0 + 9 * 86400, 'volume': 5000.0}]}
+                                if 'candles' in url else {'coin': {'venue': None, 'feeMode': 'CREATOR', 'createdAt': '2026-10-13'}})
+_pe = {'id': 'e', 'ticker': 'ETCHY', 'tokenShare': {'type': 'etchy'}, 'contract': {'address': 'MINT'}}
+_tsr = collect.token_share(_pe, {'rev7': 100.0}, {}, _W)
+assert abs(_tsr['pct'] - .10) < 1e-12 and _tsr['basis'] == 'revenue' and _tsr['exact'] is False and '1.00%' in _tsr['how'], _tsr
+collect.get = lambda url, **k: ({'usd': [{'time': _t0 + 60, 'volume': 600.0}]} if 'candles' in url else {'coin': {'venue': None, 'feeMode': 'CREATOR', 'createdAt': '2026-10-13'}})
+assert collect.token_share(_pe, {'rev7': 100.0}, {}, _W) is None          # candles don't reach back before the window: no figure
+collect.get = _gE
+print('PASS: Etchy fee rates and own-pool revenue share')
 print('ALL TESTS PASSED')

@@ -369,6 +369,45 @@ def mcap_of(o):
     return None
 
 
+_ETCHY_RATES = {}      # mint -> Etchy's cut of each trade in percent; fixed for a coin's life, so looked up once
+
+
+def etchy_rate(c, detail=None):
+    """Etchy's own cut of each trade on a coin, in percent, from its published fee table (etchy.fun/docs/fees).
+    A coin launched at 3% or 5% states its split; a pump.fun Rune pays Etchy 0.25%; a Meteora coin pays 0.31%,
+    or 1.00% if it was launched with creator fees 'To me' before 19 Nov 2026. None when the venue isn't one of these."""
+    f = (detail or {}).get('fees') or c.get('fees') or {}
+    if num(f.get('etchyPct')):
+        return float(f['etchyPct'])
+    v = (c.get('venue') or '').upper()
+    if v == 'PUMP':
+        return 0.25
+    if v in ('', 'METEORA'):
+        return 1.0 if (c.get('feeMode') == 'CREATOR' and (c.get('createdAt') or '9') < '2026-11-19') else 0.31
+    return None
+
+
+def etchy_rate_of(c):
+    if c['mint'] not in _ETCHY_RATES:
+        SLEEP(0.5)
+        d = get(f"https://api.etchy.fun/api/coins/{c['mint']}").get('coin') or {}
+        _ETCHY_RATES[c['mint']] = etchy_rate(c, d)
+    return _ETCHY_RATES[c['mint']]
+
+
+def etchy_own_revenue(p, win):
+    """What $ETCHY's own pool paid Etchy over the window: its traded volume on each day times Etchy's cut there.
+    Returns (usd volume, rate in percent, usd revenue), or None when a day isn't covered."""
+    mint = p['contract']['address']
+    c = get(f'https://api.etchy.fun/api/coins/{mint}').get('coin') or {}
+    rate = etchy_rate(c, c)
+    hours = get(f'https://api.etchy.fun/api/coins/{mint}/candles?interval=3600').get('usd') or []
+    if rate is None or not hours or day_of_ts(min(h['time'] for h in hours)) >= win[0]:
+        return None
+    vol = sum(float(h['volume']) for h in hours if day_of_ts(h['time']) in set(win))
+    return vol, rate, vol * rate / 100
+
+
 def coins_etchy(p):
     lst = get('https://api.etchy.fun/api/coins?sort=volume&limit=30')['coins']
     lst += get('https://api.etchy.fun/api/coins?sort=mcap&limit=8')['coins']
@@ -384,7 +423,11 @@ def coins_etchy(p):
         v24 = sum(float(h['volume']) for h in hours if h['time'] >= now - 86400)
         v7 = sum(float(h['volume']) for h in hours if h['time'] >= now - 7 * 86400)
         img = c.get('imageUrl') or ''
-        out.append({'id': c['mint'], 'symbol': c.get('ticker') or '', 'name': c.get('name') or '', 'v24': v24, 'v7': v7,
+        try:
+            rate = etchy_rate_of(c)
+        except Exception:  # noqa: BLE001
+            rate = None
+        out.append({'id': c['mint'], 'symbol': c.get('ticker') or '', 'name': c.get('name') or '', 'v24': v24, 'v7': v7, 'feePct': rate,
                     'platform': bool(c.get('platform')), 'address': c['mint'], 'mcap': mcap_of(c),
                     'image': ('https://api.etchy.fun' + img) if img.startswith('/') else img})
     return out
@@ -672,6 +715,8 @@ def update_top_coins(platforms, now, prev_top, checks):
     stamp = now.replace(minute=0, second=0, microsecond=0).isoformat()
     cutoff = (now - dt.timedelta(days=8)).isoformat()
     out = {}
+    _ETCHY_RATES.clear()
+    _ETCHY_RATES.update(hist.get('etchyRates') or {})
     for p in platforms:
         t = (p.get('topcoins') or {}).get('type')
         if not t:
@@ -681,6 +726,7 @@ def update_top_coins(platforms, now, prev_top, checks):
         due = True
         if t == 'etchy' and h.get('last'):
             due = (now - dt.datetime.fromisoformat(h['last'])).total_seconds() >= ETCHY_COIN_EVERY_H * 3600 - 600
+            due = due or not any('feePct' in c for c in h.get('all') or [])      # a list saved before fee rates were added
         try:
             if due:
                 allc = sorted(COINS[t](p), key=lambda c: -c['v24'])
@@ -731,6 +777,8 @@ def update_top_coins(platforms, now, prev_top, checks):
                          # not yet a full week of readings: the days recorded so far, as a floor
                          'v7p': round(part[0], 2) if part[1] else None, 'v7d': part[1] or None,
                          'mcap': None if not c.get('mcap') else round(c['mcap']), 'mcapSrc': c.get('mcapSrc'),
+                         # what the pad itself kept from this coin's trades, where its cut per coin is published
+                         'feePct': c.get('feePct'), 'rev7': round(v7 * c['feePct'] / 100, 2) if (v7 is not None and c.get('feePct')) else None,
                          'share24': c['v24'] / pad24 if (pad24 and c.get('v24') is not None and c.get('now', True)) else None,
                          'share7': v7 / pad7 if (v7 is not None and pad7) else None})
         rows = [row(c) for c in coins]
@@ -771,6 +819,11 @@ def update_top_coins(platforms, now, prev_top, checks):
         for f in os.listdir(COIN_IMG_DIR):
             if not f.startswith('.') and f.split('.')[0] not in known:
                 os.remove(os.path.join(COIN_IMG_DIR, f))     # files from before the address cache
+    live = set()
+    for v in hist.values():
+        if isinstance(v, dict):
+            live |= {c.get('id') for c in (v.get('all') or []) + (v.get('list') or [])}
+    hist['etchyRates'] = {k: v for k, v in _ETCHY_RATES.items() if k in live}
     os.makedirs(os.path.dirname(COIN_FILE), exist_ok=True)
     tmp = COIN_FILE + '.tmp'
     with open(tmp, 'w') as fh:
@@ -879,6 +932,13 @@ def token_share(p, x, top, win, checks=None):
         if not row or row.get('share7') is None:
             return None
         return ok(row['share7'], 'volume', False, f"{tick} was {row['share7']:.1%} of the pad's trading volume over the last 7 days, counting its launchpad pool ({top.get('source')}). Trading of {tick} on other exchanges pays the pad nothing and is left out. Revenue is assumed to follow volume.")
+    if t == 'etchy':
+        # Etchy's cut differs by coin (0.25% to 1.00% of each trade), so volume alone misstates what $ETCHY's pool pays it.
+        r = etchy_own_revenue(p, win)
+        if not r or not x['rev7']:
+            return None
+        vol, rate, own = r
+        return ok(own / x['rev7'], 'revenue', False, f"{tick}'s own pool traded ${vol:,.0f} in the window. Etchy keeps {rate:.2f}% of each trade there (etchy.fun/docs/fees), about ${own:,.0f} of the window's ${x['rev7']:,.0f} revenue. Most other coins pay Etchy 0.25% to 0.31%, so {tick}'s share of revenue is larger than its share of volume. Trading of {tick} on other exchanges pays the pad nothing and is left out.")
     if t == 'pons':
         # $PONS in its own launchpad pool against the pad's volume. Trading of $PONS on other exchanges on the
         # chain (Aerodrome, Ramses, ...) pays PONS nothing, so ponsfamily.com's all-venue leaderboard is not used.
