@@ -501,4 +501,30 @@ collect.get = lambda url, **k: ({'usd': [{'time': _t0 + 60, 'volume': 600.0}]} i
 assert collect.token_share(_pe, {'rev7': 100.0}, {}, _W) is None          # candles don't reach back before the window: no figure
 collect.get = _gE
 print('PASS: Etchy fee rates and own-pool revenue share')
+# Rings (dev page only): revenue = burned + locked liquidity, checked against the Dec 19-25 figures read by hand
+import dev_rings as _dr
+_rd = [('2026-12-19', 535.17, 153.44, 153.36, 171.59, 43.94, 4.00), ('2026-12-20', 396.93, 233.52, 92.32, 62.83, 4.51, 2.82),
+       ('2026-12-21', 5502.50, 1552.30, 1688.52, 1525.39, 32.56, 75.87), ('2026-12-22', 5029.98, 1371.24, 1372.85, 2268.22, 517.41, 49.71),
+       ('2026-12-23', 4765.05, 1285.45, 1285.60, 1500.24, 674.70, 25.78), ('2026-12-24', 2735.83, 658.72, 659.09, 407.58, 762.18, 8.12),
+       ('2026-12-25', 3081.11, 734.49, 734.49, 1118.87, 247.62, 4.40), ('2026-12-26', 2176.48, 501.47, 503.20, 796.00, 158.12, 7.11)]
+_rs = {'totals': {'burnedRings': 48451234.66, 'burned': 73494.0, 'holderWallets': 7473}, 'streams': [{'key': 'launch', 'usd': 161590.17, 'last7': 23684.89}],
+       'days': [dict(zip(('day', 'revenue', 'burned', 'lp', 'holders', 'creators', 'coinBurns'), r)) for r in _rd]}
+_rc = {'feeBps': 150, 'pairUsd': {'hSOL': 72.0, 'RINGS': 0.0035, 'SOL': 60.0},
+       'coins': [{'mint': 'A', 'symbol': 'BLINDAPE', 'pair': 'hSOL', 'pairMint': 'hm', 'phase': 'graduated', 'volume24hInPair': 1000},
+                 {'mint': 'B', 'symbol': 'SGNIR', 'pair': 'RINGS', 'pairMint': _dr.RINGS, 'volume24hInPair': '2000000'},
+                 {'mint': 'C', 'symbol': 'PI', 'pair': 'SOL', 'volume24hInPair': 100}, {'mint': 'D', 'symbol': 'ODD', 'pair': 'XYZ', 'volume24hInPair': 5},
+                 {'mint': 'E', 'symbol': 'DEAD', 'pair': 'SOL', 'volume24hInPair': 0}]}
+_ro = _dr.build(_rs, _rc, _dt.datetime(2026, 12, 26, 21, 0, tzinfo=_dt.timezone.utc), {'usd': 3227404.0, 'price': .003391, 'source': 'DexScreener'}, {'A': 70000.0})
+_w = _ro['w7']
+assert (_w['start'], _w['end']) == ('2026-12-19', '2026-12-25') and abs(_w['feesUsd'] - 22046.57) < .01, _w
+assert abs(_w['revenueUsd'] - 11975.39) < .01 and abs(_w['withHoldersUsd'] - 19030.11) < .01 and abs(_w['creatorsUsd'] - 2282.92) < .01, _w
+assert _ro['multiple7'] == round(3227404 / (11975.39 * 52), 3) and _ro['multiple7WithHolders'] == round(3227404 / (19030.11 * 52), 3), _ro['multiple7']
+assert _ro['w14'] is None and _ro['multiple14'] is None                      # a missing day means no figure, never a partial one
+assert _ro['pad24'] == 85000.0 and _ro['volumeByPair24h'] == {'hSOL': 72000.0, 'RINGS': 7000.0, 'SOL': 6000.0}, _ro['pad24']
+assert [r['symbol'] for r in _ro['topCoins']] == ['BLINDAPE', 'SGNIR', 'PI'] and _ro['topCoins'][0]['dexscreener24hUsd'] == 70000.0
+assert _ro['today']['reportedUsd'] == 2176.48 and all(r['d'] < '2026-12-26' for r in _ro['daily'])
+_st = {c['check']: c['status'] for c in _ro['checks']}
+assert _st['Buckets add up to reported revenue (7d)'] == 'ok' and _st['Every pair asset has a price'] == 'warn' and _st['Volume concentration'] == 'warn', _st
+assert _st['Market cap, two ways'] == 'ok' and _st['$RINGS trading inside the pad'] == 'info' and _st['Revenue is explained by coin volume'] == 'ok', _st
+print('PASS: Rings dev figures')
 print('ALL TESTS PASSED')

@@ -35,7 +35,7 @@ a{color:var(--ink)}
 </head>
 <body><div class="wrap">
 <h1>Dev: new launchpads</h1>
-<div class="sub">Hidden test page. Not linked from the site. Working data behind HOOKIT and Quadra, with every check.</div>
+<div class="sub">Hidden test page. Not linked from the site. Working data behind HOOKIT, Quadra and Rings, with every check. Rings is not on the live site.</div>
 <div class="tabs" id="tabs"></div>
 <div class="banner" id="status">Loading…</div>
 
@@ -66,7 +66,9 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&
 const PADS = [{id: 'hookit', name: 'HOOKIT', file: 'data/dev.json', color: '#E879F9',
     rule: "Revenue = what HOOKIT itself reports (the data behind hookit.fun/stats): 0.4% of volume from its 1% base fee (30% protocol + 10% to $HKT holders) plus hook revenue (auto-burns and LP deepening). Volume is from HOOKIT's indexer, priced daily by this page."},
   {id: 'quadra', name: 'Quadra', file: 'data/dev_quadra.json', color: '#38BDF8',
-    rule: "Revenue = Quadra's share of every trading fee, from Quadra's own data (quadracomputer.xyz/revenue): 100% of the fee on trades of $QUADRA itself (40% of that is burned), 20% on other coins, 15% on coins a referrer brought. Creators and holders keep the rest."}];
+    rule: "Revenue = Quadra's share of every trading fee, from Quadra's own data (quadracomputer.xyz/revenue): 100% of the fee on trades of $QUADRA itself (40% of that is burned), 20% on other coins, 15% on coins a referrer brought. Creators and holders keep the rest."},
+  {id: 'rings', name: 'Rings', file: 'data/dev_rings.json', color: '#FACC15',
+    rule: "Revenue = the part of Rings' reported revenue that is certainly its own: $RINGS bought back and burned, plus liquidity it locks. Source: api.rings.run/v1/stats. Left out: creators' cut, and payouts to \"holders\" until it is known whether those go to $RINGS holders. Both other readings are shown as extra cards. Fee is 1.5% per trade. Not on the live site."}];
 const j = u => fetch(u + '?t=' + Date.now(), {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null);
 let chart, cur = new URLSearchParams(location.search).get('pad') || 'hookit';
 Promise.all([j('data/latest.json'), ...PADS.map(p => j(p.file))]).then(([D, ...data]) => {
@@ -85,9 +87,11 @@ function render(D) {
   const mc = (H.mcap || {}).usd, x = v => v != null ? v.toFixed(2) + 'x' : 'n/a';
   const cards = [['7D REVENUE', usd(H.w7 && H.w7.revenueUsd)], ['7D VOLUME', usd(H.w7 && H.w7.volumeUsd)], ['MARKET CAP', usd(mc) + ' ' + ((H.mcap || {}).source || '')],
     ['MCAP / YEARLY REV (7D)', x(H.multiple7)], ['(14D PACE)', x(H.multiple14)], ['TODAY SO FAR', H.today ? usd(H.today.revenueUsd) : 'n/a'],
-    ['HISTORY FROM', H.daily.length ? H.daily[0].d : 'n/a'], ['TRADES', (H.tradesIndexed || 0).toLocaleString()]];
+    ['HISTORY FROM', H.daily.length ? H.daily[0].d : 'n/a']];
+  if (H.tradesIndexed) cards.push(['TRADES', H.tradesIndexed.toLocaleString()]);
   if (H.w7 && H.w7.launchpadOnlyUsd != null) cards.push(['7D REV, OTHER COINS ONLY', usd(H.w7.launchpadOnlyUsd)], ['MULTIPLE ON THAT', x(H.multiple7LaunchpadOnly)]);
   if (H.w7 && H.w7.feesUsd != null) cards.push(['7D TOTAL FEES', usd(H.w7.feesUsd)], ['PLATFORM KEEPS', H.keepsPct7 != null ? H.keepsPct7 + '%' : 'n/a'], ['COINS LAUNCHED', (H.tokensIndexed || 0).toLocaleString()]);
+  (H.extraCards || []).forEach(c => cards.push(c));
   $('cards').innerHTML = cards.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('');
   const rows = D ? D.platforms.map(p => ({name: p.name, rev: p.rev7, mcap: p.mcap, m: p.multiple, win: `${D.window.start} to ${D.window.end}`})) : [];
   const liveIds = new Set(D ? D.platforms.map(p => p.id) : []);
@@ -109,7 +113,7 @@ function render(D) {
     `<tr><td>${esc(q.symbol || '?')} <span class="cap">${esc(a.slice(0, 8))}…</span></td><td class="${q.source ? (q.estimate ? 'warn' : '') : 'bad'}">${esc(q.source || 'no price')}</td></tr>`).join('');
   const hasFees = H.daily.some(r => r.feesUsd != null);
   $('days').innerHTML = `<tr><th>Day (UTC)</th><th>Volume</th>${hasFees ? '<th>Total fees</th>' : ''}<th>Revenue</th><th>Trades</th><th>Unpriced</th></tr>` +
-    H.daily.slice().reverse().map(r => `<tr><td>${r.d}</td><td>${usd(r.volumeUsd)}</td>${hasFees ? `<td>${usd(r.feesUsd)}</td>` : ''}<td>${usd(r.revenueUsd)}</td><td>${(r.trades || 0).toLocaleString()}</td><td class="${r.unpriced.length ? 'warn' : ''}">${r.unpriced.length || ''}${r.estimate ? ' est.' : ''}</td></tr>`).join('');
+    H.daily.slice().reverse().map(r => `<tr><td>${r.d}</td><td>${usd(r.volumeUsd)}</td>${hasFees ? `<td>${usd(r.feesUsd)}</td>` : ''}<td>${usd(r.revenueUsd)}</td><td>${r.trades ? r.trades.toLocaleString() : ''}</td><td class="${r.unpriced.length ? 'warn' : ''}">${r.unpriced.length || ''}${r.estimate ? ' est.' : ''}</td></tr>`).join('');
   const O = H.onchain;
   $('ocCard').style.display = P.id === 'hookit' ? '' : 'none';
   if (O && O.byDay) {
