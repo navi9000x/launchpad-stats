@@ -543,6 +543,20 @@ def main():
                              'image': (lambda u: u if u.startswith(('https://', 'ipfs://')) else ('https://www.hookit.fun' + u if u.startswith('/') else ''))(str(t.get('image') or '')),
                              'mcap': collect.num(t.get('marketCap'))}
         week, v7x = out.pop('_week', None), out.pop('_v7', {})
+        # --- fee settings per coin, to see how much of the pad's revenue each coin's trading can be: every pool pays the 1% base fee,
+        #     and a coin can add a hook tax whose burn / LP-deepening part HOOKIT counts as "hook revenue"
+        try:
+            raw = {(t.get('contractAddress') or t.get('address') or '').lower(): t for t in L or []}
+            slim = lambda t: {k: t.get(k) for k in ('ticker', 'name', 'contractAddress', 'address', 'lpFee', 'hookTaxBps', 'hookType', 'hooks', 'modules', 'bitmask', 'rail', 'quoteAsset')}  # noqa: E731
+            taxed = sorted(((v, a) for a, v in v7x.items() if a in raw and collect.num(raw[a].get('hookTaxBps'))), reverse=True)
+            tax_usd = sum(v * collect.num(raw[a].get('hookTaxBps')) / 1e4 for v, a in taxed)
+            tot7 = sum(v for a, v in v7x.items() if a in raw)
+            out['hookProfile'] = {'own': slim(raw[HKT]) if HKT in raw else None, 'ownVolume7dUsd': round(v7x.get(HKT, 0), 2),
+                                  'coinsRead': len(v7x), 'volume7dUsd': round(tot7, 2), 'taxedVolume7dUsd': round(sum(v for v, a in taxed), 2),
+                                  'hookTaxUsd7d': round(tax_usd, 2),
+                                  'samples': [dict(slim(raw[a]), volume7dUsd=round(v, 2)) for v, a in taxed[:6]]}
+        except Exception as e:  # noqa: BLE001
+            out['notes'].append(f'hook profile: {str(e)[:100]}')
         if week:
             out['weekCoins'] = [dict({k: byaddr[a].get(k) for k in ('address', 'symbol', 'name', 'image', 'mcap', 'volume24hUsd')}, volume7dUsd=round(v, 2))
                                 for a, v in week if a in byaddr and v > 0]
