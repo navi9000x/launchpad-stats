@@ -1078,6 +1078,14 @@ def token_share(p, x, top, win, checks=None):
                 return None
             own, pad7 = sum(days[d]['ownTokenVolUsd'] for d in win), sum(days[d]['volumeUsd'] for d in win)
             src = j.get('volumeSource') or (p['revenue']['site'] + ' indexer')
+            rate = (p.get('tokenShare') or {}).get('ownFeePct')
+            if rate and x['rev7']:
+                # the pad's take on its own token's pool is known, so the share is of revenue, not volume
+                rev = own * rate / 100
+                if over([(d, days[d]['ownTokenVolUsd'] * rate / 100, days[d].get('revenueUsd') or 0) for d in win if days[d].get('revenueUsd')], 'revenue'):
+                    return None
+                return ok(rev / x['rev7'], 'revenue', False, f"{tick} traded ${own:,.0f} in the window ({src}). {(p['tokenShare'].get('ownFeeNote') or '').strip()} "
+                          f"That is ${rev:,.0f} of the window's ${x['rev7']:,.0f} revenue. By volume alone {tick} was {own / pad7 * 100:.1f}% of the pad.")
             return ok(own / pad7, 'volume', False, f"{tick} traded ${own:,.0f} of the pad's ${pad7:,.0f} volume in the window ({src}). Revenue is assumed to follow volume.")
         if any(d not in days or days[d].get('ownTokenUsd') is None for d in win) or not x['rev7']:
             return None

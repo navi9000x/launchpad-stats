@@ -576,4 +576,19 @@ collect.llama = lambda slug, kind: dict(zip(_sd, _lf if kind == 'dailyFees' else
 assert collect.adjust_stonkfun(dict(zip(_sd, _lr)))[0] == {}
 collect.llama, collect.stonk_daily_raw = _ol, _os
 print('PASS: StonkFun fees adjustment')
+# A pad whose take on its own token's pool is known: the share is of revenue (HOOKIT: 1.0% of $HKT volume), not of volume
+import tempfile as _tf
+_root = collect.ROOT
+collect.ROOT = _tf.mkdtemp(); os.makedirs(os.path.join(collect.ROOT, 'site', 'data'))
+_wd = ['2026-12-2%d' % i for i in range(7)]
+json.dump({'daily': [{'d': d, 'volumeUsd': 2000000.0, 'ownTokenVolUsd': 370000.0, 'revenueUsd': 9000.0} for d in _wd], 'volumeSource': 'candles'},
+          open(os.path.join(collect.ROOT, 'site', 'data', 'dev.json'), 'w'))
+_hp = {'id': 'hookit', 'ticker': 'HKT', 'revenue': {'file': 'dev.json', 'site': 'hookit.fun/stats'}, 'tokenShare': {'type': 'devfile', 'ownFeePct': 1.0, 'ownFeeNote': 'HOOKIT earns 1.0% of that.'}}
+_ts = collect.token_share(_hp, {'id': 'hookit', 'rev7': 63000.0}, {}, _wd, [])
+assert _ts['basis'] == 'revenue' and abs(_ts['pct'] - 7 * 3700 / 63000) < 1e-9 and '18.5%' in _ts['how'], _ts
+_hp['tokenShare'] = {'type': 'devfile'}
+_ts = collect.token_share(_hp, {'id': 'hookit', 'rev7': 63000.0}, {}, _wd, [])
+assert _ts['basis'] == 'volume' and abs(_ts['pct'] - 0.185) < 1e-9, _ts
+collect.ROOT = _root
+print('PASS: own-token share by known fee rate')
 print('ALL TESTS PASSED')

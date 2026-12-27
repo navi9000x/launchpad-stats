@@ -25,7 +25,9 @@
     "type": "hookit"
    },
    "tokenShare": {
-    "type": "devfile"
+    "type": "devfile",
+    "ownFeePct": 1.0,
+    "ownFeeNote": "HOOKIT earns 1.0% of that: its 0.4% fee share, plus the 0.6% creator share, which $HKT's own pool sends to burns and liquidity and HOOKIT reports as hook revenue."
    },
    "buy": {
     "url": "https://pump.fun/coin/0xcf010ba185fd6ee6027b141e2c32614d673f8258",
