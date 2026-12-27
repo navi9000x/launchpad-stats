@@ -527,4 +527,24 @@ _st = {c['check']: c['status'] for c in _ro['checks']}
 assert _st['Buckets add up to reported revenue (7d)'] == 'ok' and _st['Every pair asset has a price'] == 'warn' and _st['Volume concentration'] == 'warn', _st
 assert _st['Market cap, two ways'] == 'ok' and _st['$RINGS share of the pad'] == 'warn' and _st['Who the holder payouts go to'] == 'info' and _st['Revenue is explained by coin volume'] == 'ok', _st
 print('PASS: Rings dev figures')
+# Rings history: every traded coin's daily candles are saved, priced per day, and $RINGS' own volume is saved once the day ends
+_now = _dt.datetime(2026, 12, 27, 0, 30, tzinfo=_dt.timezone.utc)
+_cl = {'pairUsd': {'hSOL': 70.0, 'RINGS': 0.003}, 'feeBps': 150,
+       'coins': [{'mint': 'A', 'symbol': 'BLINDAPE', 'pair': 'hSOL', 'trades': 9, 'lastTradeAt': 1798331000, 'volume24hInPair': 10},
+                 {'mint': 'B', 'symbol': 'SGNIR', 'pair': 'RINGS', 'trades': 3, 'lastTradeAt': 1798000000, 'volume24hInPair': 0},
+                 {'mint': 'Z', 'symbol': 'NONE', 'pair': 'hSOL', 'trades': 0, 'lastTradeAt': 0}]}
+_cand = {'A': [{'t': 1798156800, 'v': 20}, {'t': 1798243200, 'v': 10}, {'t': 1798329600, 'v': 1}], 'B': [{'t': 1798243200, 'v': 100000}, {'t': 1798156800, 'v': 0}]}
+_calls = []
+_h = _dr.update_hist({'coins': {}, 'px': {}, 'own': {}}, _cl, _now, 5000.0, fetch=lambda m: (_calls.append(m), {'candles': _cand[m]})[1])
+assert set(_h['coins']['A']['d']) == {'2026-12-25', '2026-12-26', '2026-12-27'} and _h['state']['left'] == 0, _h['coins']['A']
+_calls.clear()
+_dr.update_hist(_h, _cl, _now + _dt.timedelta(hours=1), 9999.0, fetch=lambda m: (_calls.append(m), {'candles': _cand[m]})[1])
+assert _calls == ['A'] and _h['own'] == {'2026-12-26': 5000.0}, _calls        # only the coin traded since the last look; the saved day is not overwritten
+_hdd = _dr.hist_days(_h)
+assert abs(_hdd['2026-12-26']['coinUsd'] - (10 * 70 + 100000 * .003)) < 1e-6 and _hdd['2026-12-26']['ownUsd'] == 5000.0 and _hdd['2026-12-26']['est'] is True, _hdd['2026-12-26']
+_ro2 = _dr.build(_rs, _cl, _now, {'usd': 3e6, 'price': .003, 'source': 'DexScreener', 'volume24hUsd': 5000.0}, None, hist=_h)
+_r26 = next(r for r in _ro2['daily'] if r['d'] == '2026-12-26')
+assert _r26['coinVolumeUsd'] == 1000.0 and _r26['ownTokenVolUsd'] == 5000.0 and _r26['volumeUsd'] == 6000.0, _r26
+assert _ro2['weekCoins'][0]['symbol'] == 'BLINDAPE' and _ro2['weekCoins'][0]['volume7dUsd'] == 2100.0, _ro2['weekCoins']
+print('PASS: Rings daily history')
 print('ALL TESTS PASSED')

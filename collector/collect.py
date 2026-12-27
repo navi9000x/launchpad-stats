@@ -974,6 +974,11 @@ def token_share(p, x, top, win, checks=None):
         # preview pads whose token trades on its own pools rather than as a coin on the pad: the token is counted as part of the
         # pad's ecosystem, so its share is its volume over (the pad's coins + the token). Only a 24h figure exists.
         j = json.load(open(os.path.join(ROOT, 'site', 'data', p['revenue']['file'])))
+        days = {r['d']: r for r in j['daily']}
+        if all(d in days and days[d].get('ownTokenVolUsd') is not None and days[d].get('volumeUsd') for d in win):      # a full week of saved daily figures
+            o7, v7 = sum(days[d]['ownTokenVolUsd'] for d in win), sum(days[d]['volumeUsd'] for d in win)
+            return ok(o7 / v7, 'volume', False, f"{tick} traded ${o7:,.0f} of ${v7:,.0f} in the window: the pad's coins ({p['revenue']['site']}, daily candles) plus {tick} on its own pools (DexScreener, saved daily). "
+                      f"{tick} is counted as part of the pad, and revenue is assumed to follow volume.")
         own, pad = (j.get('mcap') or {}).get('volume24hUsd'), j.get('pad24')
         if not own or not pad:
             return None

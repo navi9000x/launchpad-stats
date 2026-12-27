@@ -58,7 +58,7 @@ jobs:
 
       - name: Fetch Rings data for the hidden dev page (never blocks the other pads)
         continue-on-error: true
-        timeout-minutes: 4
+        timeout-minutes: 9
         run: python collector/dev_rings.py
 
       - name: Fetch latest data
@@ -96,7 +96,7 @@ jobs:
             rsync -a --delete /tmp/fresh/coins/ site/coins/
             cp /tmp/fresh/logo_rings.png site/assets/ 2>/dev/null || true
             git add site/data/latest.json site/data/mcap_history.json site/data/coin_history.json site/coins
-            git add site/data/dev.json site/data/dev_prices.json site/data/dev_quadra.json site/data/dev_quadra_cache.json site/data/dev_hookit_onchain.json site/data/dev_hookit_vol.json site/data/dev_rings.json site/data/preview.json site/data/preview_mcap_history.json site/data/preview_coin_history.json site/assets/logo_rings.png 2>/dev/null || true
+            git add site/data/dev.json site/data/dev_prices.json site/data/dev_quadra.json site/data/dev_quadra_cache.json site/data/dev_hookit_onchain.json site/data/dev_hookit_vol.json site/data/dev_rings.json site/data/dev_rings_vol.json site/data/preview.json site/data/preview_mcap_history.json site/data/preview_coin_history.json site/assets/logo_rings.png 2>/dev/null || true
             git diff --cached --quiet && exit 0
             git commit -q -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC"
             git push -q origin HEAD:main && exit 0

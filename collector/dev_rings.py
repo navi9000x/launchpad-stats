@@ -17,12 +17,14 @@ import datetime as dt
 import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import collect
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'site', 'data', 'dev_rings.json')
+HIST = os.path.join(ROOT, 'site', 'data', 'dev_rings_vol.json')     # saved every run: each coin's daily volume, daily prices, $RINGS' own daily volume
 API = 'https://api.rings.run/v1'
 RINGS = '65iH8k736QNhuUHm1tt8X7yJXpJ517HPPq8BrVdwring'
 INITIAL_SUPPLY = 1_000_000_000
@@ -62,7 +64,8 @@ def window(rows, today, n):
     if any(d not in by for d in want):
         return None
     s = lambda k: round(sum(by[d][k] for d in want), 2)
-    w = {'start': want[-1], 'end': want[0], 'volumeUsd': None, 'revenueUsd': s('revenueUsd'), 'feesUsd': s('reportedUsd'),
+    vol = round(sum(by[d]['coinVolumeUsd'] for d in want), 2) if all(by[d].get('coinVolumeUsd') is not None for d in want) else None
+    w = {'start': want[-1], 'end': want[0], 'volumeUsd': vol, 'revenueUsd': s('revenueUsd'), 'feesUsd': s('reportedUsd'),
          'burnedUsd': s('burnedUsd'), 'lpUsd': s('lpUsd'), 'holdersUsd': s('holdersUsd'), 'creatorsUsd': s('creatorsUsd'), 'coinBurnsUsd': s('coinBurnsUsd')}
     w['withHoldersUsd'] = round(w['revenueUsd'] + w['holdersUsd'], 2)
     return w
@@ -89,15 +92,93 @@ def coin_rows(coins):
     return rows, by_pair, unpriced
 
 
+def load_hist():
+    try:
+        h = json.load(open(HIST))
+    except Exception:  # noqa: BLE001
+        h = {}
+    for k in ('coins', 'px', 'own'):
+        h.setdefault(k, {})
+    return h
+
+
+def update_hist(h, coins, now, own24=None, budget=240, fetch=None):
+    """Keeps the history file current. Rings gives daily candles per coin (volume in the coin's pair asset), so every coin that ever
+    traded is read once, then only coins traded since the last look. Also saves today's pair prices, and $RINGS' own volume for the
+    day that just ended (only a rolling 24h figure exists for it, so it is taken in the first run after midnight UTC)."""
+    fetch = fetch or (lambda mint: collect.get(f'{API}/coins/{mint}?tf=1d', tries=2))
+    today, t0, failed, read = now.strftime('%Y-%m-%d'), time.time(), 0, 0
+    h['px'][today] = {k: float(v) for k, v in (coins.get('pairUsd') or {}).items() if v}
+    if own24 and now.hour <= 2:
+        h['own'].setdefault((now.date() - dt.timedelta(days=1)).isoformat(), round(float(own24), 2))
+    todo = []
+    for c in coins.get('coins') or []:
+        m, last = c.get('mint'), int(num(c.get('lastTradeAt')))
+        if not m or not num(c.get('trades')):
+            continue
+        seen = (h['coins'].get(m) or {}).get('at', 0)
+        if last > seen - 3600:                       # traded since (or within the hour before) the last look
+            todo.append((last, m, c.get('pair') or '?'))
+    for last, m, pair in sorted(todo, reverse=True):     # most recently traded first, so a run cut short still has today's coins
+        if time.time() - t0 > budget:
+            break
+        try:
+            days = {}
+            for k in (fetch(m) or {}).get('candles') or []:
+                if num(k.get('v')) > 0:
+                    days[day_of(int(k['t']))] = round(num(k['v']), 6)
+            e = h['coins'].setdefault(m, {'pair': pair, 'd': {}})
+            e['pair'] = pair
+            e['d'].update(days)
+            e['at'] = int(now.timestamp())
+            read += 1
+        except Exception:  # noqa: BLE001
+            failed += 1
+    left = len(todo) - read - failed
+    h['state'] = {'at': now.isoformat(), 'read': read, 'failed': failed, 'left': left, 'coins': len(h['coins'])}
+    return h
+
+
+def hist_days(h):
+    """{day: {'coinUsd', 'ownUsd' or None, 'est'}} from the history file. A day's volume is priced with that day's saved pair prices;
+    days from before prices were being saved use the earliest saved prices and are marked as estimates."""
+    pxdays = sorted(h['px'])
+    out = {}
+    if not pxdays:
+        return out
+    for m, e in h['coins'].items():
+        for d, v in e['d'].items():
+            use = d if d in h['px'] else next((x for x in pxdays if x > d), pxdays[-1])
+            p = h['px'][use].get(e['pair'])
+            if not p:
+                continue
+            r = out.setdefault(d, {'coinUsd': 0.0, 'ownUsd': None, 'est': False, 'by': {}})
+            r['coinUsd'] += v * p
+            r['by'][m] = v * p
+            r['est'] = r['est'] or use != d
+    for d, v in h['own'].items():
+        if d in out:
+            out[d]['ownUsd'] = v
+    return out
+
+
 def mult(mcap, rev, days):
     return round(mcap / (rev * (52 if days == 7 else 365 / days)), 3) if mcap and rev and rev > 0 else None
 
 
-def build(stats, coins, now, mcap=None, dex_vol=None, errors=None, notes=None):
+def build(stats, coins, now, mcap=None, dex_vol=None, errors=None, notes=None, hist=None):
     """Pure: everything the dev page shows, from the two Rings responses. mcap = {'usd', 'price', 'source'} or None."""
     errors, notes, checks = list(errors or []), list(notes or []), []
     today = now.strftime('%Y-%m-%d')
     rows = daily_rows(stats)
+    hd = hist_days(hist) if hist else {}
+    for r in rows:
+        x = hd.get(r['d'])
+        if x and r['d'] < today:
+            r['coinVolumeUsd'] = round(x['coinUsd'], 2)
+            r['ownTokenVolUsd'] = x['ownUsd']
+            r['volumeUsd'] = round(x['coinUsd'] + (x['ownUsd'] or 0), 2)       # the pad's coins plus $RINGS itself, once its daily figure is saved
+            r['estimate'] = x['est']
     full = [r for r in rows if r['d'] < today]
     tot = stats.get('totals') or {}
     out = {'generatedAt': now.isoformat(), 'pad': 'rings', 'name': 'Rings', 'chain': 'Solana', 'errors': errors, 'notes': notes, 'checks': checks,
@@ -191,6 +272,30 @@ def build(stats, coins, now, mcap=None, dex_vol=None, errors=None, notes=None):
             checks.append({'check': 'Week over week', 'status': 'warn' if ch > 3 or ch < 1 / 3 else 'info',
                            'detail': f"Reported revenue ${w7['feesUsd']:,.0f} this week against ${prev:,.0f} the week before ({ch:.1f}x). A multiple from one week moves a lot."})
 
+    if hd and last and hd.get(last['d']):
+        v = hd[last['d']]['coinUsd']
+        take = last['reportedUsd'] / v if v else None
+        if take is not None:
+            checks.append({'check': 'Revenue against the same day\'s coin volume', 'status': 'ok' if .004 <= take <= .045 else 'warn',
+                           'detail': f"{last['d']}: coins traded ${v:,.0f} (daily candles of every coin), Rings reported ${last['reportedUsd']:,.0f}. That is {take * 100:.2f}% of volume; the fee is 1% to 1.5%, up to 4.5% with a creator fee."})
+    if hist:
+        st = hist.get('state') or {}
+        saved = sorted(d for d in hd if d < today)
+        checks.append({'check': 'Daily history being saved', 'status': 'ok' if not st.get('left') and not st.get('failed') else 'warn',
+                       'detail': f"{len(saved)} days of coin volume on file ({saved[0] if saved else 'none'} to {saved[-1] if saved else 'none'}) across {st.get('coins', 0)} coins; "
+                                 f"{len(hist['own'])} days of $RINGS' own volume; {len(hist['px'])} days of prices. This run read {st.get('read', 0)} coins, {st.get('failed', 0)} failed, {st.get('left', 0)} still to read."})
+        wk = [(now.date() - dt.timedelta(days=i + 1)).isoformat() for i in range(7)]
+        sym = {c.get('mint'): c for c in coins.get('coins') or []}
+        tot = {}
+        for d in wk:
+            for m, u in (hd.get(d) or {}).get('by', {}).items():
+                tot[m] = tot.get(m, 0) + u
+        v24 = {r['address']: r['volume24hUsd'] for r in crows}
+        out['weekCoins'] = [{'address': m, 'symbol': (sym.get(m) or {}).get('symbol') or '', 'name': (sym.get(m) or {}).get('name') or '',
+                             'volume7dUsd': round(u, 2), 'volume24hUsd': v24.get(m, 0)} for m, u in sorted(tot.items(), key=lambda kv: -kv[1])[:10]]
+        out['pad7'] = round(sum(tot.values()), 2) if all(d in hd for d in wk) else None
+        for r in crows:
+            r['volume7dUsd'] = round(tot[r['address']], 2) if r['address'] in tot else None
     for r in crows[:12]:
         r['dexscreener24hUsd'] = (dex_vol or {}).get(r['address'])
     out['topCoins'] = crows[:12]
@@ -201,7 +306,8 @@ def build(stats, coins, now, mcap=None, dex_vol=None, errors=None, notes=None):
                          ['$RINGS 24H VOLUME', d(out.get('ownTokenOutsideVol24h'))], ['$RINGS SHARE OF ECOSYSTEM', f"{out['ownTokenPct24h']:.1f}%" if out.get('ownTokenPct24h') is not None else 'n/a'],
                          ['RINGS BURNED', f"{burned / 1e6:.1f}M ({burned / INITIAL_SUPPLY * 100:.1f}%)"]]
     out['keepsPct7'] = round(w7['revenueUsd'] / w7['feesUsd'] * 100, 2) if w7 and w7['feesUsd'] else None
-    notes.append('Daily volume is not published. Only a rolling 24h figure per coin exists, so the volume columns are empty.')
+    notes.append('Daily volume = every coin\'s daily candle from Rings\' API, priced with the pair prices saved that day (days before saving began use the first saved prices and are marked est.).'
+                 if hist else 'Daily volume is not published as one figure. Only a rolling 24h figure per coin exists, so the volume columns are empty.')
     notes.append('"Total fees" in the daily table is what Rings reports as revenue. "Revenue" is burned + locked liquidity only.')
     return out
 
@@ -264,7 +370,12 @@ def main():
     mcap = rings_mcap(notes)
     save_logo(notes)
     top, _, _ = coin_rows(coins)
-    out = build(stats, coins, now, mcap, dex_volumes([r['address'] for r in top[:12]], notes), errors, notes)
+    hist = update_hist(load_hist(), coins, now, (mcap or {}).get('volume24hUsd'))
+    tmp = HIST + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(hist, f, separators=(',', ':'))
+    os.replace(tmp, HIST)
+    out = build(stats, coins, now, mcap, dex_volumes([r['address'] for r in top[:12]], notes), errors, notes, hist)
     tmp = OUT + '.tmp'
     with open(tmp, 'w') as f:
         json.dump(out, f, separators=(',', ':'))
