@@ -61,9 +61,9 @@ const NAME = p => esc(p.name.toUpperCase());
 function pick(D) {               // pads on the graphics: the focus pad plus the others that are switched on, in config order
   const all = D.platforms;
   const f = all.find(p => p.id === FOCUS) || all[0];
-  return [f, ...all.filter(p => p.id !== f.id && !HIDE.has(p.id))].slice(0, 6);
+  return [f, ...all.filter(p => p.id !== f.id && !HIDE.has(p.id))].slice(0, 7);
 }
-const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six'];
+const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
 // Today so far: only when today directly follows the 7-day window, and only for pads with a figure above zero.
 function partial(D) {
   const t = D.today, end = D.window.end;
@@ -75,7 +75,7 @@ function partial(D) {
   return {date: t.date, hours: t.hours, val: p => (p.today && p.today.usd > 0 ? p.today.usd : null), est: p => !!(p.today && p.today.estimate)};
 }
 const SRCS = {etchy: 'Etchy: etchy.fun', stonkfun: 'StonkFun: revenue after creator and reward payouts (DefiLlama)', pons: 'PONS: ponsfamily.com', montra: 'Montra: DefiLlama, matches montramarkets.xyz',
-  hookit: 'HOOKIT: hookit.fun/stats', quadra: 'Quadra: quadracomputer.xyz/revenue'};
+  hookit: 'HOOKIT: hookit.fun/stats', quadra: 'Quadra: quadracomputer.xyz/revenue', rings: 'Rings: api.rings.run ($RINGS buyback)'};
 const srcText = P => P.map(p => SRCS[p.id] || `${p.name}: ${p.revenueSite || 'see scorecard'}`).join('. ') + '.' + (EXM ? ' Multiples exclude own-token trading.' : '');
 function common(D) {
   const W = D.window;
@@ -160,7 +160,7 @@ function gDaily(D) {
   const days = W.days; // context + 7
   const f = money;
   const hdr = P.map((p, i) => (i ? '<div style="width:2px;height:44px;background:#3A2E25"></div>' : '') +
-    `<div style="display:flex;align-items:center;gap:14px">${img(p, 52, 12)}<div style="font-size:34px;font-weight:800;letter-spacing:.02em;color:${p.color}">${esc(p.name.toUpperCase())}</div></div>`).join('');
+    `<div style="display:flex;align-items:center;gap:${P.length > 6 ? 9 : 14}px">${img(p, P.length > 6 ? 38 : 52, P.length > 6 ? 9 : 12)}<div style="font-size:${P.length > 6 ? 25 : 34}px;font-weight:800;letter-spacing:.02em;color:${p.color}">${esc(p.name.toUpperCase())}</div></div>`).join('');   // 7 pads: smaller, so the row stays inside the card
   const PT = partial(D), NG = PT ? 9 : 8, nP = P.length, many = nP > 4;   // many: tighter layout so 5 or 6 pads fit
   const Wd = 1150, H = 236, Lp = 58, T = 12, B = 30;
   const pw = Wd - Lp - 10, ph = H - T - B, gw = pw / NG, gap = nP > 4 ? 3 : 4, bw = Math.min(gw * 0.2, (gw * 0.78 - (nP - 1) * gap) / nP);
@@ -216,7 +216,7 @@ function gDaily(D) {
   const pt = PT ? ` ${dShort(PT.date)} so far covers ${PT.hours} of 24 hours (UTC)${P.some(p => PT.val(p) != null && PT.est(p)) ? '; * = estimate' : ''}${P.some(p => PT.val(p) == null) ? '; n/a = not reported intraday' : ''}, not counted in totals.` : '';
   const ft = `Fee revenue = the platform's own share of trading fees, before buybacks and burns, counted when fees are claimed; annualized = last 7 days x 52. Sources: ${srcText(P)} Market caps: CoinGecko circulating, ${mcapTime}.${pt}`;
   return `<div style="${bg(1672, 941, 'rgba(247,147,26,.12)').replace('.24),transparent', '.22),transparent')}padding:18px 32px 16px;gap:14px">
-<div style="display:flex;flex-direction:column;align-items:center;gap:6px"><div style="font-size:15px;font-weight:700;letter-spacing:.22em;color:#D4D4D8">LAUNCHPAD FEE REVENUE, LAST 7 DAYS</div><div style="display:flex;align-items:center;gap:${nP > 4 ? 18 : 28}px">${hdr}</div><div style="font-size:17px;color:#B8ADA3">Daily fee revenue, ${rangeDM(W.context, W.end)} ${yr} (UTC). Totals cover the last 7 days, ${rangeDM(W.start, W.end)}.${PT ? ` ${dShort(PT.date)} is partial.` : ''}</div></div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:6px"><div style="font-size:15px;font-weight:700;letter-spacing:.22em;color:#D4D4D8">LAUNCHPAD FEE REVENUE, LAST 7 DAYS</div><div style="display:flex;align-items:center;gap:${nP > 6 ? 12 : nP > 4 ? 18 : 28}px">${hdr}</div><div style="font-size:17px;color:#B8ADA3">Daily fee revenue, ${rangeDM(W.context, W.end)} ${yr} (UTC). Totals cover the last 7 days, ${rangeDM(W.start, W.end)}.${PT ? ` ${dShort(PT.date)} is partial.` : ''}</div></div>
 <div style="display:grid;grid-template-columns:minmax(0,1fr) 470px;gap:18px;flex:1 1 auto;min-height:0">
 <div style="display:flex;flex-direction:column;gap:14px;min-width:0">${chart}${table}</div>
 <div style="display:flex;flex-direction:column;gap:${many ? 8 : 12}px">${cards}</div></div>

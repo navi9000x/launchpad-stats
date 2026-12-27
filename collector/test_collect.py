@@ -121,6 +121,7 @@ class Frozen(dt.datetime):
 
 collect.dt.datetime = Frozen
 collect.EXTRA = None          # the offline fixtures cover the four core pads
+collect.SHARE_SEED = {}                      # the offline tests never fall back to a saved own-token share
 ORIG_GET = collect.get
 collect.get = fake_get
 def _offline(*a, **k):
@@ -547,4 +548,16 @@ _r26 = next(r for r in _ro2['daily'] if r['d'] == '2026-12-26')
 assert _r26['coinVolumeUsd'] == 1000.0 and _r26['ownTokenVolUsd'] == 5000.0 and _r26['volumeUsd'] == 6000.0, _r26
 assert _ro2['weekCoins'][0]['symbol'] == 'BLINDAPE' and _ro2['weekCoins'][0]['volume7dUsd'] == 2100.0, _ro2['weekCoins']
 print('PASS: Rings daily history')
+# Montra's API: the second host is used when the first fails, and remembered; both failing is recorded for the site notice
+_og, _hosts = collect.get, list(collect.MONTRA_HOSTS)
+collect.get = lambda u, **k: (_ for _ in ()).throw(RuntimeError('HTTP Error 404')) if 'montramarkets' in u else {'from': u}
+assert collect.montra_get('/api/x')['from'] == 'https://api.montraxyz.com/api/x' and collect.MONTRA_HOSTS[0] == 'https://api.montraxyz.com' and 'montra' not in collect._DOWN
+collect.get = lambda u, **k: (_ for _ in ()).throw(RuntimeError('HTTP Error 404'))
+try:
+    collect.montra_get('/api/x'); raise SystemExit('should have failed')
+except RuntimeError:
+    assert '404' in collect._DOWN['montra']
+collect.get, collect.MONTRA_HOSTS[:] = _og, _hosts
+collect._DOWN.clear()
+print('PASS: Montra API host fallback')
 print('ALL TESTS PASSED')

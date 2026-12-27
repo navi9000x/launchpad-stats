@@ -54,8 +54,9 @@ function header() {
     (fails ? `${fails} check${fails > 1 ? 's' : ''} failed` : warns ? `${warns} check${warns > 1 ? 's' : ''} to review` : `All ${passes} data checks agree`);
   const stale = D.platforms.filter(p => p.stale).map(p => p.name);
   if (D.mcapStale) stale.push('market caps');
-  $('warn').hidden = !stale.length;
-  $('warn').textContent = stale.length ? `Could not reach the source for ${stale.join(', ')} on the last run. Those figures are from the previous successful fetch.` : '';
+  const notes = (stale.length ? [`Could not reach the source for ${stale.join(', ')} on the last run. Those figures are from the previous successful fetch.`] : []).concat(D.notices || []);
+  $('warn').hidden = !notes.length;
+  $('warn').textContent = notes.join(' ');
 }
 
 function cards() {
@@ -335,9 +336,9 @@ function meth() {
 <p><b>StonkFun's latest finished day</b> can be an estimate for a few hours after midnight UTC: stonkfun.xyz posts the day before DefiLlama does, so the site uses stonkfun.xyz's gross fees times DefiLlama's net-to-gross ratio from the prior 7 days, marked "est.", and swaps in DefiLlama's figure when it arrives.</p>
 <p><b>Price change</b> is CoinGecko's 7-day and 30-day token price change. Revenue growth compares the latest 7 or 30 days with the 7 or 30 days before.</p>
 <p><b>What changed</b> compares the latest 7-day window with the one ending a day earlier, plus records and the largest 24-hour market cap move.</p>
-<p><b>Top coins</b> ranks each launchpad's top 10 coins by trading volume as the launchpad reports it, over the last 24 hours or 7 days. The 7-day list is ranked by the week's volume, so it can hold coins that are quiet today. Etchy, HOOKIT and Quadra publish each coin's trades, so their week is complete. Montra, PONS and StonkFun only publish a 24-hour figure per coin, so the site saves each pad's 20 busiest coins every hour and adds the days up; a coin missing some days shows a "+" and the number of days counted, and its real week is at least that. Share = the coin's volume ÷ the launchpad's own total volume over the same period, shown only where the launchpad publishes a comparable total. Revenue per coin isn't published by most of these launchpads, so it isn't shown in this table.</p>
+<p><b>Top coins</b> ranks each launchpad's top 10 coins by trading volume as the launchpad reports it, over the last 24 hours or 7 days. The 7-day list is ranked by the week's volume, so it can hold coins that are quiet today. Etchy, HOOKIT, Quadra and Rings publish each coin's trades, so their week is complete. Montra, PONS and StonkFun only publish a 24-hour figure per coin, so the site saves each pad's 20 busiest coins every hour and adds the days up; a coin missing some days shows a "+" and the number of days counted, and its real week is at least that. Share = the coin's volume ÷ the launchpad's own total volume over the same period, shown only where the launchpad publishes a comparable total. Revenue per coin isn't published by most of these launchpads, so it isn't shown in this table.</p>
 <p><b>Buy links</b> go to each coin's page on pump.fun. Links don't affect any numbers. Not financial advice.</p>
-<p><b>Sources.</b> Every figure is pulled hourly from the places below. Market caps and price changes for all pads are from CoinGecko, cross-checked against DexScreener.</p><ul style="margin:0 0 12px 18px;padding:0">${src}</ul>
+<p><b>Sources.</b> Every figure is pulled hourly from the places below. Market caps and price changes are from CoinGecko, cross-checked against DexScreener. Rings is not on CoinGecko, so its market cap is from DexScreener and it has no price-change figures yet.</p><ul style="margin:0 0 12px 18px;padding:0">${src}</ul>
 <p><b>Not included:</b> trading volume. Volume definitions differ too much between platforms and pools to compare fairly, so this page tracks revenue only.</p>`;
 }
 

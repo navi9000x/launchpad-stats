@@ -1,37 +1,4 @@
 {
  "_help": "Pads shown only on the hidden preview page (preview.html). Move an entry to platforms_extra.json to put it on the live site.",
- "platforms": [
-  {
-   "id": "rings",
-   "name": "Rings",
-   "ticker": "RINGS",
-   "chain": "Solana",
-   "color": "#FACC15",
-   "revenue": {
-    "type": "devfile",
-    "file": "dev_rings.json",
-    "label": "$RINGS burned + liquidity locked (holder and creator payouts left out)",
-    "site": "api.rings.run/v1/stats"
-   },
-   "historyComplete": true,
-   "contract": {
-    "chain": "solana",
-    "address": "65iH8k736QNhuUHm1tt8X7yJXpJ517HPPq8BrVdwring"
-   },
-   "today": {
-    "type": "source"
-   },
-   "burn": {
-    "type": "rings",
-    "initialSupply": 1000000000
-   },
-   "tokenShare": {
-    "type": "ecosystem"
-   },
-   "topcoins": {
-    "type": "devfile",
-    "source": "api.rings.run coins"
-   }
-  }
- ]
+ "platforms": []
 }

@@ -30,6 +30,10 @@ MCAP_FILE = os.path.join(ROOT, 'site', 'data', 'mcap_history.json')
 COIN_FILE = os.path.join(ROOT, 'site', 'data', 'coin_history.json')
 # PREVIEW=1: a second, separate run for the hidden preview page. It adds the pads in platforms_preview.json and writes its own
 # files, so nothing the live site reads is touched.
+try:
+    SHARE_SEED = json.load(open(os.path.join(ROOT, 'collector', 'token_share_seed.json')))
+except Exception:  # noqa: BLE001
+    SHARE_SEED = {}
 PREVIEW = os.environ.get('PREVIEW') == '1'
 PREVIEW_CFG = os.path.join(ROOT, 'collector', 'platforms_preview.json')
 LIVE_FILES = (OUT, MCAP_FILE, COIN_FILE)
@@ -241,12 +245,33 @@ def fill_stonkfun(d, today):
     return out, ratio
 
 
+MONTRA_HOSTS = ['https://api.montramarkets.xyz', 'https://api.montraxyz.com']     # the second is Montra's newer host for the same API
+_DOWN = {}                                                                         # pad id -> error, when its own API failed on every host this run
+
+
+def montra_get(path):
+    """Montra's API from whichever of its hosts answers; the one that worked is tried first from then on."""
+    first = None
+    for h in list(MONTRA_HOSTS):
+        try:
+            j = get(h + path)
+            if h != MONTRA_HOSTS[0]:
+                MONTRA_HOSTS.remove(h)
+                MONTRA_HOSTS.insert(0, h)
+            _DOWN.pop('montra', None)
+            return j
+        except Exception as e:  # noqa: BLE001
+            first = first or e
+    _DOWN['montra'] = str(first)[:160]
+    raise first
+
+
 def montra_api_daily(montra_price):
     """Montra protocol fees per UTC day from its own API, priced at today's
     HYPE / KNTQ / MONTRA prices (the API reports raw token amounts only)."""
     def f():
-        rows = get('https://api.montramarkets.xyz/api/stats/daily')['days']
-        b = get('https://api.montramarkets.xyz/api/buyback')
+        rows = montra_get('/api/stats/daily')['days']
+        b = montra_get('/api/buyback')
         return rows, b
     rows, b = cached('montra_api', f)
     px = {'0x0000000000000000000000000000000000000000': float(b['hype']['usd']),
@@ -321,7 +346,7 @@ def burn_pons():
 
 
 def burn_montra():
-    j = get('https://api.montramarkets.xyz/api/buyback/series?range=7d')
+    j = montra_get('/api/buyback/series?range=7d')
     return int(j['burnedTotal']) / 10 ** int(j['token']['decimals'])
 
 
@@ -506,7 +531,7 @@ def coins_pons(p):
 
 
 def coins_montra(p):
-    toks = get('https://api.montramarkets.xyz/api/tokens?sort=volume&limit=%d' % SNAP_N)['tokens']
+    toks = montra_get('/api/tokens?sort=volume&limit=%d' % SNAP_N)['tokens']
     return [{'id': x['address'].lower(), 'symbol': x.get('symbol') or '', 'name': x.get('name') or '', 'v24': float(x.get('volume24hUsd') or 0),
              'platform': x['address'].lower() == p['contract']['address'].lower(), 'address': x['address'].lower(), 'image': x.get('imageUrl') or '',
              'mcap': mcap_of(x)}
@@ -514,7 +539,7 @@ def coins_montra(p):
 
 
 def pad24_montra():
-    return float(get('https://api.montramarkets.xyz/api/stats')['volume24hUsd'])
+    return float(montra_get('/api/stats')['volume24hUsd'])
 
 
 def fill_mcaps(coins, chain):
@@ -1090,7 +1115,11 @@ def main():
     if EXTRA and os.path.exists(EXTRA):      # newer pads: shown when their data is there, never allowed to stop the run
         platforms = platforms + [dict(x, optional=True) for x in json.load(open(EXTRA))['platforms']]
     if PREVIEW:
-        platforms = platforms + [dict(x, optional=True) for x in json.load(open(PREVIEW_CFG))['platforms']]
+        more = json.load(open(PREVIEW_CFG))['platforms']
+        if not more:
+            print('No pads waiting in the preview list; nothing to do.')
+            return 0
+        platforms = platforms + [dict(x, optional=True) for x in more]
         seed_preview()
         if not os.path.exists(OUT) and os.path.exists(LIVE_FILES[0]):
             shutil.copyfile(LIVE_FILES[0], OUT)
@@ -1314,6 +1343,16 @@ def main():
     # --- how much of each pad's activity is trading of its own token, and the multiple without it
     for x, p in zip(plats, platforms):
         ts = safe(lambda: token_share(p, x, top.get(x['id']) or {}, win, checks))
+        old = prev_p.get(x['id']) or {}
+        if ts is None and p.get('tokenShare'):
+            # the source for the share is unreachable this run: keep the last reading rather than drop the pad from the ranking
+            last = old.get('tokenShare') or SHARE_SEED.get(x['id'])
+            if last and last.get('pct') is not None:
+                ts = dict(last, stale=True, asOf=last.get('asOf') or prev.get('generatedAt'))
+                if not last.get('stale'):
+                    ts['how'] = f"Last successful reading ({str(ts['asOf'])[:10]}); the source could not be reached since. " + (last.get('how') or '')
+                checks.append({'pid': x['id'], 'check': 'Own-token share', 'status': 'warn',
+                               'detail': f"Could not be measured this run. Showing the last reading ({ts['pct'] * 100:.1f}%, from {str(ts['asOf'])[:16].replace('T', ' ')} UTC)."})
         if ts and (p.get('tokenShare') or {}).get('type') in ('topcoins', 'pons'):
             v = token_pool_check(p, top.get(x['id']) or {}, checks)
             if v:                      # how much of the token's trading is on venues that pay the pad nothing
@@ -1351,8 +1390,14 @@ def main():
     # --- cross-checks
     run_checks(platforms, plats, daily, win, prices, dex, now, checks, est_days)
 
+    # --- plain notices for the top of the page: a pad whose own API is down while its revenue source still works
+    notices = []
+    if 'montra' in _DOWN and any(x['id'] == 'montra' for x in plats):
+        notices.append("Montra's own API is not answering (tried " + ' and '.join(h.split('//')[1] for h in MONTRA_HOSTS) + "). Its revenue comes from DefiLlama and is current. "
+                       "Its top coins, burn, today-so-far figure and $MONTRA share are from the last successful read.")
+
     data = {
-        'generatedAt': now.isoformat(),
+        'generatedAt': now.isoformat(), 'notices': notices,
         'window': {'context': context, 'start': start, 'end': end, 'days': [context] + win,
                    'prevStart': prevwin[0], 'prevEnd': prevwin[-1]},
         'totals': {'rev7': R, 'mcap': M},

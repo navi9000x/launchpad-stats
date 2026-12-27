@@ -1,0 +1,10 @@
+{
+ "_help": "Last known own-token shares. Used only when a pad's source is unreachable and the previous run has no reading either.",
+ "montra": {
+  "pct": 0.12060375550023807,
+  "basis": "volume",
+  "exact": false,
+  "asOf": "2026-12-27T05:31:49+00:00",
+  "how": "$MONTRA was 12.1% of the pad's trading volume over the last 7 days, counting its launchpad pool (montramarkets.xyz tokens). Trading of $MONTRA on other exchanges pays the pad nothing and is left out. Revenue is assumed to follow volume."
+ }
+}
