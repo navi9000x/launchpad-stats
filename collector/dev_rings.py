@@ -352,8 +352,9 @@ def dex_volumes(addrs, notes):
         for i in range(0, len(addrs), 30):
             for p in collect.get('https://api.dexscreener.com/tokens/v1/solana/' + ','.join(addrs[i:i + 30])) or []:
                 a = (p.get('baseToken') or {}).get('address')
-                if a in addrs:
-                    out[a] = round(out.get(a, 0) + ((p.get('volume') or {}).get('h24') or 0), 2)
+                v = (p.get('volume') or {}).get('h24')
+                if a in addrs and v is not None:      # DexScreener lists some hSOL pools with trade counts but no dollar volume: that is "no figure", not zero
+                    out[a] = round(out.get(a, 0) + v, 2)
     except Exception as e:  # noqa: BLE001
         notes.append(f'dexscreener top coins: {str(e)[:100]}')
     return out
