@@ -54,9 +54,8 @@ function header() {
     (fails ? `${fails} check${fails > 1 ? 's' : ''} failed` : warns ? `${warns} check${warns > 1 ? 's' : ''} to review` : `All ${passes} data checks agree`);
   const stale = D.platforms.filter(p => p.stale).map(p => p.name);
   if (D.mcapStale) stale.push('market caps');
-  const notes = (stale.length ? [`Could not reach the source for ${stale.join(', ')} on the last run. Those figures are from the previous successful fetch.`] : []).concat(D.notices || []);
-  $('warn').hidden = !notes.length;
-  $('warn').textContent = notes.join(' ');
+  $('warn').hidden = !stale.length;
+  $('warn').textContent = stale.length ? `Could not reach the source for ${stale.join(', ')} on the last run. Those figures are from the previous successful fetch.` : '';
 }
 
 function cards() {

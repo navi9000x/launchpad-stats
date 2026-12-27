@@ -1390,14 +1390,14 @@ def main():
     # --- cross-checks
     run_checks(platforms, plats, daily, win, prices, dex, now, checks, est_days)
 
-    # --- plain notices for the top of the page: a pad whose own API is down while its revenue source still works
-    notices = []
+    # --- a pad whose own API is down while its revenue source still works: a red line in the data checks, not a banner
     if 'montra' in _DOWN and any(x['id'] == 'montra' for x in plats):
-        notices.append("Montra's own API is not answering (tried " + ' and '.join(h.split('//')[1] for h in MONTRA_HOSTS) + "). Its revenue comes from DefiLlama and is current. "
-                       "Its top coins, burn, today-so-far figure and $MONTRA share are from the last successful read.")
+        checks.insert(0, {'pid': 'montra', 'check': "Montra's own API", 'status': 'fail',
+                          'detail': "Not answering (tried " + ' and '.join(h.split('//')[1] for h in MONTRA_HOSTS) + "). Montra's revenue comes from DefiLlama and is current. "
+                                    "Its top coins, burn, today-so-far figure and $MONTRA share are from the last successful read."})
 
     data = {
-        'generatedAt': now.isoformat(), 'notices': notices,
+        'generatedAt': now.isoformat(),
         'window': {'context': context, 'start': start, 'end': end, 'days': [context] + win,
                    'prevStart': prevwin[0], 'prevEnd': prevwin[-1]},
         'totals': {'rev7': R, 'mcap': M},
