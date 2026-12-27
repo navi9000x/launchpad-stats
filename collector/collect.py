@@ -970,14 +970,15 @@ def token_share(p, x, top, win, checks=None):
     tick = '$' + p['ticker']
     def ok(pct, basis, exact, how):
         return {'pct': pct, 'basis': basis, 'exact': exact, 'how': how} if pct is not None and 0 <= pct < 0.995 else None
-    if t == 'pairedvolume':
-        # preview pads whose token is not itself a launched coin: the measurable part is coins quoted in the token.
+    if t == 'ecosystem':
+        # preview pads whose token trades on its own pools rather than as a coin on the pad: the token is counted as part of the
+        # pad's ecosystem, so its share is its volume over (the pad's coins + the token). Only a 24h figure exists.
         j = json.load(open(os.path.join(ROOT, 'site', 'data', p['revenue']['file'])))
-        pct, own = j.get('ringsPairedPct24h'), (j.get('mcap') or {}).get('volume24hUsd')
-        if pct is None:
+        own, pad = (j.get('mcap') or {}).get('volume24hUsd'), j.get('pad24')
+        if not own or not pad:
             return None
-        return ok(pct / 100, 'volume', False, f"Coins quoted in {tick} were {pct:.1f}% of the pad's last-24h volume ({p['revenue']['site']}). {tick} itself is not a coin on the pad"
-                  + (f"; it traded ${own:,.0f} in 24h on outside pools, and whether the pad earns on that is not published" if own else '') + '. A floor, not a full figure.')
+        return ok(own / (own + pad), 'volume', False, f"{tick} traded ${own:,.0f} in the last 24h on its own pools (DexScreener) against ${pad:,.0f} for the pad's coins ({p['revenue']['site']}). "
+                  f"{tick} is counted as part of the pad. Last 24 hours only, and revenue is assumed to follow volume.")
     def over(pairs, what):
         """The pad's own token cannot be more than the whole pad on any day. When it is, the pad total is missing trades:
         warn and give no figure. pairs: [(day, own, pad)]."""

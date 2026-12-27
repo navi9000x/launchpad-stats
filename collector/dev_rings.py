@@ -150,6 +150,8 @@ def build(stats, coins, now, mcap=None, dex_vol=None, errors=None, notes=None):
         out['ringsPairedPct24h'] = round(own * 100, 2)
         ownv = (mcap or {}).get('volume24hUsd')
         out['ownTokenOutsideVol24h'] = ownv
+        out['ownTokenPct24h'] = round(ownv / (ownv + pad24) * 100, 2) if ownv else None
+        out['ecosystemVol24h'] = round(ownv + pad24, 2) if ownv else None
         checks.append({'check': '$RINGS share of the pad', 'status': 'warn',
                        'detail': f'Not fully measurable. Coins quoted in $RINGS were {own * 100:.1f}% of 24h coin volume (a floor). '
                                  + ('$RINGS is itself a launched coin here. ' if listed else '$RINGS is not in the pad\'s coin list; ')
@@ -196,6 +198,7 @@ def build(stats, coins, now, mcap=None, dex_vol=None, errors=None, notes=None):
     d = lambda v: f'${v:,.0f}' if v is not None else 'n/a'
     out['extraCards'] = [['24H COIN VOLUME', d(pad24)], ['COINS TRADED 24H', str(len(crows))], ['MULTIPLE ON TOTAL FEES', x(out['multiple7Reported'])],
                          ['7D WITH HOLDER PAYOUTS', d(w7 and w7['withHoldersUsd'])], ['MULTIPLE WITH HOLDERS', x(out['multiple7WithHolders'])],
+                         ['$RINGS 24H VOLUME', d(out.get('ownTokenOutsideVol24h'))], ['$RINGS SHARE OF ECOSYSTEM', f"{out['ownTokenPct24h']:.1f}%" if out.get('ownTokenPct24h') is not None else 'n/a'],
                          ['RINGS BURNED', f"{burned / 1e6:.1f}M ({burned / INITIAL_SUPPLY * 100:.1f}%)"]]
     out['keepsPct7'] = round(w7['revenueUsd'] / w7['feesUsd'] * 100, 2) if w7 and w7['feesUsd'] else None
     notes.append('Daily volume is not published. Only a rolling 24h figure per coin exists, so the volume columns are empty.')
