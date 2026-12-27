@@ -286,6 +286,28 @@ def montra_api_daily(montra_price):
     return out
 
 
+def adjust_stonkfun(d):
+    """StonkFun's revenue per day = stonkfun.xyz's fee income x DefiLlama's net share for that day (revenue / fees).
+    Where the two agree on fees this is DefiLlama's own net figure. Where DefiLlama has counted fewer fees than StonkFun reports
+    (it only counts a fee when StonkFun claims it, and has missed busy days), the gap is put back at that day's net share.
+    Days DefiLlama hasn't posted are left alone (fill_stonkfun estimates those). Returns ({day: usd}, [days moved by more than 8%])."""
+    gross = lambda x: float(x.get('feeIncomeUsd') or (float(x.get('revenueUsd') or 0) + float(x.get('stonkQuoteRevenueUsd') or 0)))  # noqa: E731
+    site = {r['date']: gross(r) for r in stonk_daily_raw()}
+    lf, lr = llama('stonkfun', 'dailyFees'), llama('stonkfun', 'dailyRevenue')
+    out, moved = {}, []
+    for day, g in site.items():
+        f, r = lf.get(day), lr.get(day)
+        if day not in d or not f or r is None or g <= 0:
+            continue
+        share = r / f
+        if not 0.5 <= share <= 1:          # an odd day on DefiLlama's side: leave its figure as it is
+            continue
+        out[day] = g * share
+        if abs(g - f) / g > 0.08:
+            moved.append(day)
+    return out, sorted(moved)
+
+
 def fill_montra(d, today, price):
     """Finished days montramarkets.xyz has posted but DefiLlama hasn't yet: estimate
     them as Montra's own fee figure x DefiLlama/Montra ratio over the 7 days before.
@@ -1141,11 +1163,20 @@ def main():
 
     # --- revenue
     daily, stale, fetched, est_days = {}, {}, {}, {}
+    llama_only, adj_days = {}, {}          # StonkFun: DefiLlama's own figures before the fee adjustment, and the days it moved
     for p in platforms:
         pid = p['id']
         try:
             daily[pid] = source_twice(p)
             stale[pid], fetched[pid] = False, now.isoformat()
+            if p['revenue'].get('adjust') == 'stonkfun_fees':
+                try:
+                    llama_only[pid] = dict(daily[pid])
+                    adj, moved = adjust_stonkfun(daily[pid])
+                    daily[pid].update(adj)
+                    adj_days[pid] = moved
+                except Exception as e:  # noqa: BLE001
+                    checks.append({'pid': pid, 'check': 'Revenue basis', 'status': 'warn', 'detail': f'Could not read stonkfun.xyz fees this run ({e}); showing DefiLlama\'s figure unadjusted.'})
             if p['revenue'].get('fillFrom') == 'stonkfun_gross':
                 try:
                     filled, ratio = fill_stonkfun(daily[pid], now.date().isoformat())
@@ -1388,7 +1419,7 @@ def main():
     data_changes = changes(plats, axis, end, now)
 
     # --- cross-checks
-    run_checks(platforms, plats, daily, win, prices, dex, now, checks, est_days)
+    run_checks(platforms, plats, daily, win, prices, dex, now, checks, est_days, llama_only, adj_days)
 
     # --- a pad whose own API is down while its revenue source still works: a red line in the data checks, not a banner
     if 'montra' in _DOWN and any(x['id'] == 'montra' for x in plats):
@@ -1492,8 +1523,8 @@ def pct(a, b):
     return abs(a - b) / b if b else float('inf')
 
 
-def run_checks(platforms, plats, daily, win, prices, dex, now, checks, est_days=None):
-    est_days = est_days or {}
+def run_checks(platforms, plats, daily, win, prices, dex, now, checks, est_days=None, llama_only=None, adj_days=None):
+    est_days, llama_only, adj_days = est_days or {}, llama_only or {}, adj_days or {}
     P = {x['id']: x for x in plats}
     for p in platforms:
         pid = p['id']
@@ -1516,9 +1547,17 @@ def run_checks(platforms, plats, daily, win, prices, dex, now, checks, est_days=
                 rep = [d for d in win if d in lf and d not in est_days.get(pid, [])]
                 a, b = sum(site.get(d, 0) for d in rep), sum(lf.get(d, 0) for d in rep)
                 diff = pct(b, a)
-                st = 'pass' if diff <= 0.08 else 'warn' if diff <= 0.2 else 'fail'
-                checks.append({'pid': pid, 'check': 'Gross fees: DefiLlama vs stonkfun.xyz', 'status': st,
-                               'detail': f'7-day gross fees ${b:,.0f} (DefiLlama) vs ${a:,.0f} (stonkfun.xyz "Total revenue"), {diff*100:.1f}% apart. Shown revenue is DefiLlama net of creator and reward payouts: ${x["rev7"]:,.0f}.'})
+                if pid in llama_only:
+                    # the shown revenue already uses stonkfun.xyz's fees, so a gap here is reported, not a failure
+                    raw = sum(llama_only[pid].get(d, 0) for d in rep)
+                    n = len([d for d in adj_days.get(pid, []) if d in win])
+                    checks.append({'pid': pid, 'check': 'Gross fees: DefiLlama vs stonkfun.xyz', 'status': 'pass' if diff <= 0.08 else 'warn',
+                                   'detail': f'7-day gross fees ${b:,.0f} (DefiLlama) vs ${a:,.0f} (stonkfun.xyz), {diff*100:.1f}% apart. DefiLlama counts a fee only when StonkFun claims it and has run short on busy days. '
+                                             f'Shown revenue is stonkfun.xyz fees x DefiLlama\'s net share each day: ${x["rev7"]:,.0f}, against ${raw:,.0f} on DefiLlama alone. {n} of the 7 days moved by more than 8%.'})
+                else:
+                    st = 'pass' if diff <= 0.08 else 'warn' if diff <= 0.2 else 'fail'
+                    checks.append({'pid': pid, 'check': 'Gross fees: DefiLlama vs stonkfun.xyz', 'status': st,
+                                   'detail': f'7-day gross fees ${b:,.0f} (DefiLlama) vs ${a:,.0f} (stonkfun.xyz "Total revenue"), {diff*100:.1f}% apart. Shown revenue is DefiLlama net of creator and reward payouts: ${x["rev7"]:,.0f}.'})
             if cc.get('type') == 'defillama_revenue':
                 lr = llama_sum(cc['slugs'], 'dailyRevenue')
                 a = x['rev7']

@@ -22,7 +22,7 @@ def spread(total, tail):
 ETCHY = [238, 402, 1931, 6136, 9484, 8052, 37354, 30388, 12931, 35206, 52096, 23065, 33604, 55925]
 STONK_REV = spread(600000, [36000]) + [45253, 29492, 47817, 34522, 39233, 31387, 36631]     # DefiLlama net
 STONK_FEES = [v * 1.14 for v in STONK_REV]                                               # DefiLlama gross
-STONK_SITE = [v * 1.005 for v in STONK_FEES]                                             # stonkfun.xyz gross
+STONK_SITE = list(STONK_FEES)                                                            # stonkfun.xyz gross (agrees with DefiLlama here; the gap case is tested at the end)
 PONS = spread(92446, [10336]) + [15743, 17574, 16352, 15653, 15633, 12435, 18944]
 PONS_LLAMA = [v * 0.975 for v in PONS]
 MONTRA = spread(478973, [35862]) + [28659, 22848, 12613, 9663, 6205, 4113, 6101]
@@ -157,7 +157,7 @@ D = run(tmp)
 P = {p['id']: p for p in D['platforms']}
 assert D['window']['start'] == '2026-12-08' and D['window']['end'] == '2026-12-14', D['window']
 eq(P['etchy']['rev7'], 243215, what='etchy')
-eq(P['stonkfun']['rev7'], 264335, what='stonkfun (net, DefiLlama)')
+eq(P['stonkfun']['rev7'], 264335, what='stonkfun (stonkfun.xyz fees x DefiLlama net share)')
 eq(P['pons']['rev7'], 112334, what='pons')
 eq(P['montra']['rev7'], 90202, what='montra')
 eq(D['totals']['rev7'], 710086, what='total')
@@ -560,4 +560,20 @@ except RuntimeError:
 collect.get, collect.MONTRA_HOSTS[:] = _og, _hosts
 collect._DOWN.clear()
 print('PASS: Montra API host fallback')
+# StonkFun: when DefiLlama counts fewer fees than stonkfun.xyz reports, the gap is put back at that day's net share.
+# Figures are the real Dec 20-26 ones: DefiLlama net $277,569 becomes about $358.8K.
+_sd = ['2026-12-2%d' % i for i in range(7)]
+_site = [34173.41, 33467.64, 131002.95, 80678.03, 83365.37, 28293.55, 24633.89]
+_lf = [29522, 29372, 93007, 66439, 56955, 25365, 21260]
+_lr = [25313, 25670, 83809, 55350, 47829, 21122, 18476]
+_ol, _os = collect.llama, collect.stonk_daily_raw
+collect.llama = lambda slug, kind: dict(zip(_sd, _lf if kind == 'dailyFees' else _lr))
+collect.stonk_daily_raw = lambda: [{'date': d, 'feeIncomeUsd': v} for d, v in zip(_sd, _site)] + [{'date': '2026-12-27', 'feeIncomeUsd': 9000.0}]
+_adj, _moved = collect.adjust_stonkfun(dict(zip(_sd, _lr)))
+assert abs(sum(_adj.values()) - 358787) < 60 and '2026-12-27' not in _adj, sum(_adj.values())          # a day DefiLlama hasn't posted is left alone
+assert abs(_adj['2026-12-22'] - 131002.95 * 83809 / 93007) < 0.01 and _moved == _sd, _moved
+collect.llama = lambda slug, kind: dict(zip(_sd, _lf if kind == 'dailyFees' else [f * 1.3 for f in _lf]))   # an impossible net share: leave DefiLlama's figure
+assert collect.adjust_stonkfun(dict(zip(_sd, _lr)))[0] == {}
+collect.llama, collect.stonk_daily_raw = _ol, _os
+print('PASS: StonkFun fees adjustment')
 print('ALL TESTS PASSED')

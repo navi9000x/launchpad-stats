@@ -74,7 +74,7 @@ function partial(D) {
   if (!P.some(p => p.today && p.today.usd > 0)) return null;
   return {date: t.date, hours: t.hours, val: p => (p.today && p.today.usd > 0 ? p.today.usd : null), est: p => !!(p.today && p.today.estimate)};
 }
-const SRCS = {etchy: 'Etchy: etchy.fun', stonkfun: 'StonkFun: revenue after creator and reward payouts (DefiLlama)', pons: 'PONS: ponsfamily.com', montra: 'Montra: DefiLlama, matches montramarkets.xyz',
+const SRCS = {etchy: 'Etchy: etchy.fun', stonkfun: 'StonkFun: stonkfun.xyz fees after creator and reward payouts (net share from DefiLlama)', pons: 'PONS: ponsfamily.com', montra: 'Montra: DefiLlama, matches montramarkets.xyz',
   hookit: 'HOOKIT: hookit.fun/stats', quadra: 'Quadra: quadracomputer.xyz/revenue', rings: 'Rings: api.rings.run ($RINGS buyback)'};
 const srcText = P => P.map(p => SRCS[p.id] || `${p.name}: ${p.revenueSite || 'see scorecard'}`).join('. ') + '.' + (EXM ? ' Multiples exclude own-token trading.' : '');
 function common(D) {
@@ -91,7 +91,7 @@ function common(D) {
   return {P, W, by, e, vs, R: R0, M: M0,
     win: range(W.start, W.end), mcapTime: ctTime(D.mcapAt)};
 }
-const SRC = "Etchy: etchy.fun. StonkFun: revenue after creator and reward payouts (DefiLlama). PONS: ponsfamily.com. Montra: DefiLlama, matches montramarkets.xyz.";
+const SRC = "Etchy: etchy.fun. StonkFun: stonkfun.xyz fees after creator and reward payouts (net share from DefiLlama). PONS: ponsfamily.com. Montra: DefiLlama, matches montramarkets.xyz.";
 const foot = (text, size = 12) => `<div style="display:flex;align-items:flex-end;gap:24px"><div style="font-size:${size}px;line-height:1.45;color:#9C9188;flex:1 1 auto">${text}</div><div style="font-size:15px;font-weight:700;color:#D6CCC2;white-space:nowrap">@navi9000x</div></div>`;
 
 // ---------- 1. Revenue vs valuation (the posted image) ----------
