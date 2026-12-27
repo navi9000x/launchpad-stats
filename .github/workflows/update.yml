@@ -66,6 +66,14 @@ jobs:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
         run: python collector/collect.py
 
+      - name: Preview data (live pads plus the ones still being checked; separate files, never blocks the site)
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+          PREVIEW: '1'
+        run: python collector/collect.py
+
       - name: Privacy check (blocks the commit if a key or personal data appears)
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
@@ -80,13 +88,15 @@ jobs:
           # Keep this run's fresh data aside, then lay it on top of the newest main and push.
           # Retries cover the rare case where something else pushed in the meantime.
           rm -rf /tmp/fresh && mkdir -p /tmp/fresh && cp -a site/data site/coins /tmp/fresh/
+          cp site/assets/logo_rings.png /tmp/fresh/ 2>/dev/null || true
           for i in 1 2 3; do
             git fetch -q origin main
             git reset -q --hard origin/main
             cp -a /tmp/fresh/data/. site/data/
             rsync -a --delete /tmp/fresh/coins/ site/coins/
+            cp /tmp/fresh/logo_rings.png site/assets/ 2>/dev/null || true
             git add site/data/latest.json site/data/mcap_history.json site/data/coin_history.json site/coins
-            git add site/data/dev.json site/data/dev_prices.json site/data/dev_quadra.json site/data/dev_quadra_cache.json site/data/dev_hookit_onchain.json site/data/dev_hookit_vol.json site/data/dev_rings.json 2>/dev/null || true
+            git add site/data/dev.json site/data/dev_prices.json site/data/dev_quadra.json site/data/dev_quadra_cache.json site/data/dev_hookit_onchain.json site/data/dev_hookit_vol.json site/data/dev_rings.json site/data/preview.json site/data/preview_mcap_history.json site/data/preview_coin_history.json site/assets/logo_rings.png 2>/dev/null || true
             git diff --cached --quiet && exit 0
             git commit -q -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC"
             git push -q origin HEAD:main && exit 0
@@ -96,6 +106,10 @@ jobs:
 
       - name: Version script URLs so visitors never mix old scripts with a new page
         run: sed -i -E "s#(scorecard|graphics|saveimg)\.js\"#\1.js?v=${GITHUB_SHA::8}\"#" site/index.html site/graphics.html
+
+      - name: Build the hidden preview pages
+        continue-on-error: true
+        run: python tools/make_preview.py
 
       - name: Render the live share card (falls back to the static card on failure)
         continue-on-error: true

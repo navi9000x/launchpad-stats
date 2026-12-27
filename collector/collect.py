@@ -12,6 +12,7 @@ flagged stale, so the site never shows zeros or half-updated numbers.
 """
 import datetime as dt
 import json
+import shutil
 import os
 import re
 import statistics
@@ -27,6 +28,32 @@ EXTRA = os.path.join(ROOT, 'collector', 'platforms_extra.json')   # set to None 
 OUT = os.path.join(ROOT, 'site', 'data', 'latest.json')
 MCAP_FILE = os.path.join(ROOT, 'site', 'data', 'mcap_history.json')
 COIN_FILE = os.path.join(ROOT, 'site', 'data', 'coin_history.json')
+# PREVIEW=1: a second, separate run for the hidden preview page. It adds the pads in platforms_preview.json and writes its own
+# files, so nothing the live site reads is touched.
+PREVIEW = os.environ.get('PREVIEW') == '1'
+PREVIEW_CFG = os.path.join(ROOT, 'collector', 'platforms_preview.json')
+LIVE_FILES = (OUT, MCAP_FILE, COIN_FILE)
+if PREVIEW:
+    OUT, MCAP_FILE, COIN_FILE = (os.path.join(ROOT, 'site', 'data', n) for n in ('preview.json', 'preview_mcap_history.json', 'preview_coin_history.json'))
+
+
+def seed_preview():
+    """Start the preview's history files from the live ones, keeping only what the preview added itself (its extra pads, their logos)."""
+    def load(path):
+        try:
+            return json.load(open(path))
+        except Exception:  # noqa: BLE001
+            return {}
+    for live, mine in zip(LIVE_FILES[1:], (MCAP_FILE, COIN_FILE)):
+        base, old = load(live), load(mine)
+        for k, v in old.items():
+            if k not in base:
+                base[k] = v
+            elif k == 'logos' and isinstance(v, dict):
+                base[k] = {**v, **base[k]}
+        with open(mine + '.tmp', 'w') as fh:
+            json.dump(base, fh, separators=(',', ':'))
+        os.replace(mine + '.tmp', mine)
 COIN_IMG_DIR = os.path.join(ROOT, 'site', 'coins')
 IMG_TYPES = {'image/png': '.png', 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif'}
 IMG_MAX = 400_000
@@ -185,6 +212,9 @@ def src_devfile(cfg):
     out = {r['d']: float(r['revenueUsd']) for r in j['daily']}
     if not out:
         raise RuntimeError('no days')
+    t = j.get('today') or {}
+    if t.get('d') and t.get('revenueUsd') is not None:
+        out.setdefault(t['d'], float(t['revenueUsd']))      # a collector that keeps today apart from its finished days
     return out
 
 
@@ -310,9 +340,18 @@ def burn_quadra():
     return v
 
 
+def burn_rings():
+    """Preview only: $RINGS bought back and burned, as Rings' own API reports it (already read by dev_rings.py)."""
+    v = float(json.load(open(os.path.join(ROOT, 'site', 'data', 'dev_rings.json')))['burn']['burnedTokens'])
+    if not 0 < v < 1e9:
+        raise RuntimeError('rings burn out of range')
+    return v
+
+
 BURN_SITE = {'etchy': 'etchy.fun', 'stonkfun': 'stonkfun.xyz', 'pons': 'ponsfamily.com', 'montra': 'montramarkets.xyz',
-             'hookit': 'hookit.fun/stats', 'quadra': 'the dead address on Base'}
-BURNS = {'etchy': burn_etchy, 'stonkfun': burn_stonkfun, 'pons': burn_pons, 'montra': burn_montra, 'hookit': burn_hookit, 'quadra': burn_quadra}
+             'hookit': 'hookit.fun/stats', 'quadra': 'the dead address on Base', 'rings': 'api.rings.run'}
+BURNS = {'etchy': burn_etchy, 'stonkfun': burn_stonkfun, 'pons': burn_pons, 'montra': burn_montra, 'hookit': burn_hookit, 'quadra': burn_quadra,
+         'rings': burn_rings}
 
 
 # ---------------------------------------------------------------- series helpers
@@ -504,13 +543,14 @@ WEEK_N = 10        # coins in the week's table
 def coins_devfile(p):
     """Top coins a pad's own collector already wrote (HOOKIT, Quadra): 24h and 7 days per coin, plus the pad totals."""
     j = json.load(open(os.path.join(ROOT, 'site', 'data', p['revenue']['file'])))
-    me = p['contract']['address'].lower()
+    low = lambda a: a.lower() if a.startswith('0x') else a       # noqa: E731  (Solana addresses are case-sensitive)
+    me = low(p['contract']['address'])
     _DEVPAD[p['id']] = (j.get('pad24'), j.get('pad7'))
-    _DEVWEEK[p['id']] = [{'id': c['address'].lower(), 'symbol': c.get('symbol') or '', 'name': c.get('name') or '', 'v24': float(c.get('volume24hUsd') or 0),
-                          'v7': c.get('volume7dUsd'), 'platform': c['address'].lower() == me, 'address': c['address'].lower(),
+    _DEVWEEK[p['id']] = [{'id': low(c['address']), 'symbol': c.get('symbol') or '', 'name': c.get('name') or '', 'v24': float(c.get('volume24hUsd') or 0),
+                          'v7': c.get('volume7dUsd'), 'platform': low(c['address']) == me, 'address': low(c['address']),
                           'image': c.get('image') or '', 'mcap': c.get('mcap')} for c in j.get('weekCoins') or []]
-    return [{'id': c['address'].lower(), 'symbol': c.get('symbol') or '', 'name': c.get('name') or '', 'v24': float(c['volume24hUsd']),
-             'v7': c.get('volume7dUsd'), 'platform': c['address'].lower() == me, 'address': c['address'].lower(),
+    return [{'id': low(c['address']), 'symbol': c.get('symbol') or '', 'name': c.get('name') or '', 'v24': float(c['volume24hUsd']),
+             'v7': c.get('volume7dUsd'), 'platform': low(c['address']) == me, 'address': low(c['address']),
              'image': c.get('image') or '', 'mcap': c.get('mcap')} for c in j.get('topCoins') or [] if c.get('volume24hUsd')]
 
 
@@ -835,11 +875,22 @@ def update_top_coins(platforms, now, prev_top, checks):
 # ---------------------------------------------------------------- market caps
 
 def fetch_prices(platforms):
-    ids = ','.join(p['coingecko'] for p in platforms)
+    ids = ','.join(p['coingecko'] for p in platforms if p.get('coingecko'))
     rows = cg(f'/coins/markets?vs_currency=usd&ids={ids}&price_change_percentage=24h,7d,30d')
     byid = {r['id']: r for r in rows}
     out = {}
     for p in platforms:
+        if not p.get('coingecko'):
+            # preview pads not listed on CoinGecko: the market cap their own collector read (DexScreener)
+            try:
+                j = json.load(open(os.path.join(ROOT, 'site', 'data', p['revenue']['file'])))
+                m = j.get('mcap') or {}
+                if m.get('usd') and m.get('price'):
+                    at = int(dt.datetime.fromisoformat(j['generatedAt']).timestamp())
+                    out[p['id']] = {'mcap': float(m['usd']), 'price': float(m['price']), 'at': at, 'chg24h': None, 'chg7d': None, 'chg30d': None, 'mcapChg24h': None}
+            except Exception:  # noqa: BLE001
+                pass
+            continue
         x = byid.get(p['coingecko']) or {}
         mc = x.get('market_cap')
         if (not mc or mc <= 0) and p.get('optional'):
@@ -889,6 +940,8 @@ def update_mcap_history(platforms, hist, prices, now, checks):
             del h['snap'][k]
         if yesterday in h['close'] and len(h['close']) >= 30:
             continue
+        if not p.get('coingecko'):
+            continue                      # no CoinGecko history: this pad's past market caps are its own hourly snapshots
         days = 365 if len(h['close']) < 30 else 14
         try:
             SLEEP(0 if CG_KEY else 8)
@@ -917,6 +970,8 @@ def token_share(p, x, top, win, checks=None):
     tick = '$' + p['ticker']
     def ok(pct, basis, exact, how):
         return {'pct': pct, 'basis': basis, 'exact': exact, 'how': how} if pct is not None and 0 <= pct < 0.995 else None
+    if t == 'notlisted':
+        return ok(0.0, 'revenue', True, f"{tick} is not one of the coins launched on its own pad, so trading {tick} itself earns the pad nothing ({p['revenue']['site']}).")
     def over(pairs, what):
         """The pad's own token cannot be more than the whole pad on any day. When it is, the pad total is missing trades:
         warn and give no figure. pairs: [(day, own, pad)]."""
@@ -1022,6 +1077,11 @@ def main():
     platforms = cfg['platforms']
     if EXTRA and os.path.exists(EXTRA):      # newer pads: shown when their data is there, never allowed to stop the run
         platforms = platforms + [dict(x, optional=True) for x in json.load(open(EXTRA))['platforms']]
+    if PREVIEW:
+        platforms = platforms + [dict(x, optional=True) for x in json.load(open(PREVIEW_CFG))['platforms']]
+        seed_preview()
+        if not os.path.exists(OUT) and os.path.exists(LIVE_FILES[0]):
+            shutil.copyfile(LIVE_FILES[0], OUT)
     skipped = []
     prev = {}
     if os.path.exists(OUT):

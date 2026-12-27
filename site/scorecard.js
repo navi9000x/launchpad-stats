@@ -61,7 +61,7 @@ function header() {
 function cards() {
   const end = D.window.end;
   const open = new Set([...document.querySelectorAll('#cards .pc.open')].map(e => e.id));   // keep what the reader expanded
-  $('cards').classList.toggle('by3', D.platforms.length % 3 === 0 && D.platforms.length % 4 !== 0);
+  $('cards').classList.toggle('by3', D.platforms.length > 4 && D.platforms.length % 4 !== 0);   // 5, 6, 7, 9 pads: three across, so the figures never get squeezed
   // every label carries a plain-language explanation: hover on desktop, tap or focus elsewhere
   const tip = (label, text, cls = '') => text ? `<span class="tip ${cls}" tabindex="0" data-tip="${esc(text)}">${label}</span>` : label;
   const row = (label, value, text) => `<div class="row"><span>${tip(label, text)}</span><b>${value}</b></div>`;

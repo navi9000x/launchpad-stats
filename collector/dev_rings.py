@@ -214,6 +214,25 @@ def rings_mcap(notes):
     return None
 
 
+LOGO = os.path.join(ROOT, 'site', 'assets', 'logo_rings.png')
+
+
+def save_logo(notes):
+    """The token's own logo from DexScreener, for the preview page. Keeps the file already there when the fetch fails."""
+    try:
+        for p in collect.get(f'https://api.dexscreener.com/tokens/v1/solana/{RINGS}') or []:
+            url = ((p.get('info') or {}).get('imageUrl') or '') if (p.get('baseToken') or {}).get('address') == RINGS else ''
+            if url.startswith('https://'):
+                got = collect.fetch_bytes(url, 400_000, 'image/*')
+                data = got[1] if isinstance(got, tuple) else got
+                if data and len(data) > 500:
+                    with open(LOGO, 'wb') as f:
+                        f.write(data)
+                    return
+    except Exception as e:  # noqa: BLE001
+        notes.append(f'logo: {str(e)[:80]}')
+
+
 def dex_volumes(addrs, notes):
     out = {}
     try:
@@ -236,6 +255,7 @@ def main():
         print('Rings API failed, keeping the previous file:', str(e)[:200])
         return 0
     mcap = rings_mcap(notes)
+    save_logo(notes)
     top, _, _ = coin_rows(coins)
     out = build(stats, coins, now, mcap, dex_volumes([r['address'] for r in top[:12]], notes), errors, notes)
     tmp = OUT + '.tmp'
