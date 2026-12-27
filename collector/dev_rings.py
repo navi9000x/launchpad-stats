@@ -8,8 +8,8 @@ Sources (no key needed):
   DexScreener              market cap of $RINGS, and a second opinion on the top coins' 24h volume.
 
 Revenue shown here is the conservative reading: burned + lp only. Those two are certainly Rings' own share.
-Creators' cut is left out (same rule as every other pad). The holders' cut is left out too until it is known whether
-it is paid to $RINGS holders (then it counts) or to holders of each launched coin (then it doesn't). Both are reported.
+Creators' cut is left out (same rule as every other pad). The holders' cut is left out too: each coin's record has its own
+holders/creator/burn/flywheel split, so those payouts are read as going to the launched coins' holders. Both readings are reported.
 
 Output: site/data/dev_rings.json, read only by the hidden dev page. Never touches latest.json.
 """
@@ -117,9 +117,9 @@ def build(stats, coins, now, mcap=None, dex_vol=None, errors=None, notes=None):
         checks.append({'check': 'Buckets add up to reported revenue (7d)', 'status': 'ok' if off is not None and abs(off) <= .1 else 'warn',
                        'detail': f"burned ${w7['burnedUsd']:,.0f} + liquidity ${w7['lpUsd']:,.0f} + holders ${w7['holdersUsd']:,.0f} + creators ${w7['creatorsUsd']:,.0f} + coin burns ${w7['coinBurnsUsd']:,.0f}"
                                  f" = ${parts:,.0f} against ${w7['feesUsd']:,.0f} reported" + (f' ({off * 100:+.1f}%). Payouts run a few hours behind the trades.' if off is not None else '.')})
-        checks.append({'check': 'Who the holder payouts go to', 'status': 'warn',
-                       'detail': f"Unknown: Rings' docs did not load. ${w7['holdersUsd']:,.0f} of the week ({w7['holdersUsd'] / w7['feesUsd'] * 100 if w7['feesUsd'] else 0:.0f}%) went to \"holders\"."
-                                 ' If that is $RINGS holders it counts as platform revenue; if it is holders of each launched coin it does not. Left out for now.'})
+        checks.append({'check': 'Who the holder payouts go to', 'status': 'info',
+                       'detail': f"Each coin's record carries its own fee split between holders, creator, burn and \"flywheel\" (the $RINGS buyback). So the ${w7['holdersUsd']:,.0f} to \"holders\" this week"
+                                 ' is read as going to holders of the launched coins, not to $RINGS holders, and is left out of revenue.'})
     else:
         checks.append({'check': 'Seven full days of data', 'status': 'bad', 'detail': 'Rings did not report every one of the last 7 days.'})
 
@@ -141,16 +141,20 @@ def build(stats, coins, now, mcap=None, dex_vol=None, errors=None, notes=None):
         take = last['reportedUsd'] / pad24
         ok = take <= .045                       # the fee tops out at 4.5% where a creator added one
         checks.append({'check': 'Revenue is explained by coin volume', 'status': 'ok' if ok else 'warn',
-                       'detail': f"Coins traded ${pad24:,.0f} in the last 24h. At the {fee * 100:.1f}% fee that is ${pad24 * fee:,.0f} of fees. Rings reported ${last['reportedUsd']:,.0f} for {last['d']}"
+                       'detail': f"Coins traded ${pad24:,.0f} in the last 24h. The fee is {fee * 100:.1f}% on the curve and 1% after a coin graduates, so ${pad24 * .01:,.0f} to ${pad24 * fee:,.0f} of fees. Rings reported ${last['reportedUsd']:,.0f} for {last['d']}"
                                  f" ({take * 100:.2f}% of volume). The two windows are not the same 24 hours." + ('' if ok else ' Revenue is higher than the largest possible fee on this volume.')})
         out['impliedTakePct'] = round(take * 100, 3)
     if pad24:
         own = by_pair.get('RINGS', 0) / pad24
         listed = any((c.get('mint') or '') == RINGS for c in coins.get('coins') or [])
         out['ringsPairedPct24h'] = round(own * 100, 2)
-        checks.append({'check': '$RINGS trading inside the pad', 'status': 'warn' if listed else 'info',
-                       'detail': ('$RINGS is itself a launched coin here, so its own trading is part of revenue. ' if listed else '$RINGS is not one of the launched coins, so trading $RINGS itself earns the pad nothing. ')
-                                 + f'Coins paired against $RINGS were {own * 100:.1f}% of 24h volume.'})
+        ownv = (mcap or {}).get('volume24hUsd')
+        out['ownTokenOutsideVol24h'] = ownv
+        checks.append({'check': '$RINGS share of the pad', 'status': 'warn',
+                       'detail': f'Not fully measurable. Coins quoted in $RINGS were {own * 100:.1f}% of 24h coin volume (a floor). '
+                                 + ('$RINGS is itself a launched coin here. ' if listed else '$RINGS is not in the pad\'s coin list; ')
+                                 + (f'it traded ${ownv:,.0f} in 24h on its own pools, {ownv / (ownv + pad24) * 100:.0f}% of coins plus $RINGS combined. ' if ownv else '')
+                                 + 'Rings locks liquidity in the main $RINGS pool (2% fee), and it does not publish whether fees from that pool are in its revenue.'})
         if crows:
             top = crows[0]
             share = top['volume24hUsd'] / pad24

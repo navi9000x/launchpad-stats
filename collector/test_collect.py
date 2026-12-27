@@ -525,6 +525,6 @@ assert [r['symbol'] for r in _ro['topCoins']] == ['BLINDAPE', 'SGNIR', 'PI'] and
 assert _ro['today']['reportedUsd'] == 2176.48 and all(r['d'] < '2026-12-26' for r in _ro['daily'])
 _st = {c['check']: c['status'] for c in _ro['checks']}
 assert _st['Buckets add up to reported revenue (7d)'] == 'ok' and _st['Every pair asset has a price'] == 'warn' and _st['Volume concentration'] == 'warn', _st
-assert _st['Market cap, two ways'] == 'ok' and _st['$RINGS trading inside the pad'] == 'info' and _st['Revenue is explained by coin volume'] == 'ok', _st
+assert _st['Market cap, two ways'] == 'ok' and _st['$RINGS share of the pad'] == 'warn' and _st['Who the holder payouts go to'] == 'info' and _st['Revenue is explained by coin volume'] == 'ok', _st
 print('PASS: Rings dev figures')
 print('ALL TESTS PASSED')

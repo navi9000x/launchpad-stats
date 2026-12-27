@@ -970,8 +970,14 @@ def token_share(p, x, top, win, checks=None):
     tick = '$' + p['ticker']
     def ok(pct, basis, exact, how):
         return {'pct': pct, 'basis': basis, 'exact': exact, 'how': how} if pct is not None and 0 <= pct < 0.995 else None
-    if t == 'notlisted':
-        return ok(0.0, 'revenue', True, f"{tick} is not one of the coins launched on its own pad, so trading {tick} itself earns the pad nothing ({p['revenue']['site']}).")
+    if t == 'pairedvolume':
+        # preview pads whose token is not itself a launched coin: the measurable part is coins quoted in the token.
+        j = json.load(open(os.path.join(ROOT, 'site', 'data', p['revenue']['file'])))
+        pct, own = j.get('ringsPairedPct24h'), (j.get('mcap') or {}).get('volume24hUsd')
+        if pct is None:
+            return None
+        return ok(pct / 100, 'volume', False, f"Coins quoted in {tick} were {pct:.1f}% of the pad's last-24h volume ({p['revenue']['site']}). {tick} itself is not a coin on the pad"
+                  + (f"; it traded ${own:,.0f} in 24h on outside pools, and whether the pad earns on that is not published" if own else '') + '. A floor, not a full figure.')
     def over(pairs, what):
         """The pad's own token cannot be more than the whole pad on any day. When it is, the pad total is missing trades:
         warn and give no figure. pairs: [(day, own, pad)]."""

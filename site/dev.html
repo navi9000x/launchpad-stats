@@ -68,7 +68,7 @@ const PADS = [{id: 'hookit', name: 'HOOKIT', file: 'data/dev.json', color: '#E87
   {id: 'quadra', name: 'Quadra', file: 'data/dev_quadra.json', color: '#38BDF8',
     rule: "Revenue = Quadra's share of every trading fee, from Quadra's own data (quadracomputer.xyz/revenue): 100% of the fee on trades of $QUADRA itself (40% of that is burned), 20% on other coins, 15% on coins a referrer brought. Creators and holders keep the rest."},
   {id: 'rings', name: 'Rings', file: 'data/dev_rings.json', color: '#FACC15',
-    rule: "Revenue = the part of Rings' reported revenue that is certainly its own: $RINGS bought back and burned, plus liquidity it locks. Source: api.rings.run/v1/stats. Left out: creators' cut, and payouts to \"holders\" until it is known whether those go to $RINGS holders. Both other readings are shown as extra cards. Fee is 1.5% per trade. Not on the live site."}];
+    rule: "Revenue = the part of Rings' reported revenue that is certainly its own: $RINGS bought back and burned, plus liquidity it locks. Source: api.rings.run/v1/stats. Left out: creators' cut, and payouts to \"holders\" (each coin sets its own holder share, so these go to the launched coins' holders). Both other readings are shown as extra cards. Fee is 1.5% per trade. Not on the live site."}];
 const j = u => fetch(u + '?t=' + Date.now(), {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null);
 let chart, cur = new URLSearchParams(location.search).get('pad') || 'hookit';
 Promise.all([j('data/latest.json'), ...PADS.map(p => j(p.file))]).then(([D, ...data]) => {
