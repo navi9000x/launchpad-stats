@@ -79,7 +79,7 @@ function cards() {
     return `<div class="card pc${open.has('pad-' + p.id) ? ' open' : ''}" id="pad-${esc(p.id)}" style="--c:${p.color}">
 <div class="hd">${img(p, 44)}<div><div class="nm">${esc(p.name)}</div><div class="tk">${tk} · ${esc(p.chain)}</div></div><div class="mc"><b>${short(p.mcap)}</b>${tip('market cap', `Value of all ${T} in circulation at the current price. From CoinGecko, updated hourly and cross-checked against DexScreener.`, 'r')}</div></div>
 <div class="hl">
-<div>${tip('7-DAY REVENUE', `${p.name}'s own share of trading and launch fees over the last 7 finished days (UTC), before buybacks and burns. Payouts to coin creators and holders are not counted. Source: ${site}. The line below compares it with the 7 days before.`)}<b>${short(p.rev7)}</b><i>${p.wow == null ? '&nbsp;' : (p.wow >= 0 ? '+' : '') + (p.wow * 100).toFixed(0) + '% vs prior 7d'}</i></div>
+<div>${tip('7-DAY REVENUE', `${p.name}'s own share of trading and launch fees over the last 7 finished days (UTC), before buybacks and burns. Payouts to coin creators and holders are not counted. Source: ${site}. The line below compares it with the 7 days before.`)}<b>${short(p.rev7)}</b>${p.rev7Ex != null ? `<i class="wo"><em>${short(p.rev7Ex)}</em> w/o ${tk}</i>` : ''}<i>${p.wow == null ? '&nbsp;' : (p.wow >= 0 ? '+' : '') + (p.wow * 100).toFixed(0) + '% vs prior 7d'}</i></div>
 <div>${tip('MCAP / YEARLY REV', ex ? wo : wi, 'r')}<b>${mult(ex ? p.multipleEx : p.multiple)}</b><i>${ex ? 'w/o ' + tk + (t && !t.exact ? ' · est.' : '') : 'with ' + tk}</i></div>
 </div>
 <button type="button" class="xp" aria-expanded="${open.has('pad-' + p.id)}"><span class="x1">All stats</span><span class="x2">Fewer stats</span></button>
@@ -88,6 +88,7 @@ function cards() {
 ${row('Annualized (7 days × 52)', short(p.rev7 * 52), `The last 7 days of revenue multiplied by 52: what ${p.name} would earn in a year if every week looked like this one. A pace, not a forecast.`)}
 ${row(dS(end) + ' revenue', short(p.latest), `Revenue on the latest finished day (UTC) that every launchpad has reported.${p.estDays && p.estDays.includes(end) ? ' This day is an estimate until the source posts its final figure.' : ''}`)}
 ${row('Today so far' + (p.today && p.today.estimate ? ' (est.)' : ''), p.today ? short(p.today.usd) : 'n/a', `Revenue for the current UTC day up to the last hourly update, so it is always a partial day. ${p.today ? 'How it is measured: ' + p.today.how + '.' : p.name + ' does not report revenue during the day.'}`)}
+${row('7-day revenue w/o ' + tk + (t && !t.exact ? ' (est.)' : ''), p.rev7Ex != null ? short(p.rev7Ex) : 'n/a', t ? `7-day revenue with the part that comes from people trading ${T} itself taken out. This is the revenue the multiple without ${T} is built on. ${t.how}` : `Not available: ${p.name} does not publish enough to separate ${T} trading from the rest.`)}
 <div class="row"><span>${tip('Week over week', 'Change in 7-day revenue compared with the 7 days before it.')}</span>${chg(p.wow)}</div>
 <div class="grp">Valuation</div>
 ${row('Multiple w/o ' + tk + (t && !t.exact ? ' (est.)' : ''), mult(p.multipleEx), t ? wo : `Not available: ${p.name} does not publish enough to separate ${T} trading from the rest.`)}
