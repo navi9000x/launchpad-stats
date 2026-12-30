@@ -61,6 +61,11 @@ jobs:
         timeout-minutes: 9
         run: python collector/dev_rings.py
 
+      - name: Fetch VECT data for the hidden dev page (never blocks the other pads)
+        continue-on-error: true
+        timeout-minutes: 5
+        run: python collector/dev_vect.py
+
       - name: Fetch latest data
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
@@ -97,7 +102,7 @@ jobs:
             cp /tmp/fresh/logo_rings.png site/assets/ 2>/dev/null || true
             git add site/data/latest.json site/data/mcap_history.json site/data/coin_history.json site/coins
             # one at a time: a single missing file must not stop the others from being saved
-            for f in site/data/dev.json site/data/dev_prices.json site/data/dev_quadra.json site/data/dev_quadra_cache.json site/data/dev_hookit_onchain.json site/data/dev_hookit_vol.json site/data/dev_rings.json site/data/dev_rings_vol.json site/assets/logo_rings.png; do [ -e "$f" ] && git add "$f"; done
+            for f in site/data/dev.json site/data/dev_prices.json site/data/dev_quadra.json site/data/dev_quadra_cache.json site/data/dev_hookit_onchain.json site/data/dev_hookit_vol.json site/data/dev_rings.json site/data/dev_rings_vol.json site/data/dev_vect.json site/data/dev_vect_vol.json site/assets/logo_rings.png; do [ -e "$f" ] && git add "$f"; done
             true
             git diff --cached --quiet && exit 0
             git commit -q -m "data: $(date -u +'%Y-%m-%d %H:%M') UTC"
