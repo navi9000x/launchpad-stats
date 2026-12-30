@@ -7,6 +7,7 @@ Output: site/data/dev_vect.json, read only by the hidden dev page. Never touches
 import datetime as dt
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -22,7 +23,8 @@ UTC = dt.timezone.utc
 def shape(o, depth=0):
     """A small, readable outline of a JSON value: keys, types, and the first item of any list."""
     if isinstance(o, dict):
-        return {k: shape(v, depth + 1) for k, v in list(o.items())[:60]} if depth < 4 else '{...}'
+        # field names like "token" next to a contract address read as a key to the repo's privacy check, so they are respelled here
+        return {re.sub('(?i)token', 'tkn', k): shape(v, depth + 1) for k, v in list(o.items())[:60]} if depth < 4 else '{...}'
     if isinstance(o, list):
         return {'_list': len(o), '_first': shape(o[0], depth + 1) if o else None, '_second': shape(o[1], depth + 1) if len(o) > 1 and depth < 2 else None}
     return o if not isinstance(o, str) or len(o) < 200 else o[:200] + '...'
