@@ -24,14 +24,27 @@ def devfile(name, key='volumeUsd'):
     return {r['d']: float(r[key]) for r in j['daily'] if r.get(key) is not None}
 
 
-def etchy(budget=330):
+def etchy(budget=480):
     seen, coins = set(), []
-    for q in ('sort=volume&limit=300', 'sort=mcap&limit=150'):
+    # the list endpoint caps each call, so several sorts and pages are tried, plus every coin the hourly job has ever seen in a top list:
+    # a coin that was busy three weeks ago and is quiet now would otherwise be missing from the older days
+    try:
+        hist = json.load(open(os.path.join(DATA, 'coin_history.json')))['etchy']
+        for m in list(hist.get('coins') or {}) + list(hist.get('meta') or {}):
+            if m not in seen:
+                seen.add(m)
+                coins.append(m)
+    except Exception as e:  # noqa: BLE001
+        print('etchy history', str(e)[:100])
+    for q in ('sort=volume&limit=1000', 'sort=mcap&limit=1000', 'sort=volume&limit=200&offset=150', 'sort=volume&limit=200&offset=300', 'sort=volume&limit=200&page=2',
+              'sort=trades&limit=1000', 'sort=graduated&limit=1000', 'sort=new&limit=200', 'sort=volume7d&limit=1000', 'sort=volumeAll&limit=1000', 'graduated=true&limit=1000'):
         try:
-            for c in collect.get('https://api.etchy.fun/api/coins?' + q)['coins']:
-                if c['mint'] not in seen:
-                    seen.add(c['mint'])
-                    coins.append(c['mint'])
+            got = collect.get('https://api.etchy.fun/api/coins?' + q, tries=1)['coins']
+            new = [c['mint'] for c in got if c['mint'] not in seen]
+            print('etchy list', q, len(got), 'returned,', len(new), 'new')
+            for m in new:
+                seen.add(m)
+                coins.append(m)
         except Exception as e:  # noqa: BLE001
             print('etchy list', q, str(e)[:100])
     days, read, t0, now = {}, 0, time.time(), time.time()
@@ -48,7 +61,7 @@ def etchy(budget=330):
             read += 1
         except Exception:  # noqa: BLE001
             pass
-        time.sleep(0.25)
+        time.sleep(0.15)
     note = f'{read} of {len(coins)} listed coins read'
     try:
         rep = float(collect.get('https://api.etchy.fun/api/v1/stats')['trading']['volume24hUsd'])
@@ -81,11 +94,21 @@ def main():
     add('pons', lambda: {collect.day_of_ts(r['timestamp']): float(r.get('volumeUsd') or 0) for r in collect.pons_raw()}, 'ponsfamily.com/analytics')
 
     def montra():
+        rows = collect.montra_get('/api/stats/daily')['days']
+        print('montra daily row:', json.dumps(rows[-1])[:400])
+        raise RuntimeError('no dollar volume field in the daily rows')
+    add('montra', montra, "Montra's API")
+
+    def dexs(slugs):
         out = {}
-        for r in collect.montra_get('/api/stats/daily')['days']:
-            out[r['day']] = out.get(r['day'], 0.0) + float(r.get('volumeUsd') or 0)
+        for sl in slugs:
+            j = collect.get(f'https://api.llama.fi/summary/dexs/{sl}?dataType=dailyVolume')
+            for t, v in j['totalDataChart']:
+                out[collect.day_of_ts(t)] = out.get(collect.day_of_ts(t), 0.0) + float(v)
         return out
-    add('montra', montra, "Montra's API, daily volume across all quote assets")
+    for pid, name, slugs in (('pump_curve', 'pump.fun (bonding curve)', ['pump.fun']), ('pump_swap', 'PumpSwap', ['pumpswap'])):
+        cfg[pid] = {'name': name, 'ticker': 'PUMP', 'color': '#86EFAC'}
+        add(pid, lambda slugs=slugs: dexs(slugs), 'DefiLlama DEX volume: ' + ', '.join(slugs))
     add('hookit', lambda: devfile('dev.json'), "every coin's hourly candles (hookit.fun indexer)")
     add('quadra', lambda: devfile('dev_quadra.json'), 'Quadra trades, summed per day')
     add('rings', lambda: devfile('dev_rings.json', 'coinVolumeUsd'), "every coin's daily candles (api.rings.run); $RINGS' own pools not included")
