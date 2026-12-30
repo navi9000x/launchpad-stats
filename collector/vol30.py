@@ -24,7 +24,7 @@ def devfile(name, key='volumeUsd'):
     return {r['d']: float(r[key]) for r in j['daily'] if r.get(key) is not None}
 
 
-def etchy(budget=480):
+def etchy(budget=1500):
     seen, coins = set(), []
     # the list endpoint caps each call, so several sorts and pages are tried, plus every coin the hourly job has ever seen in a top list:
     # a coin that was busy three weeks ago and is quiet now would otherwise be missing from the older days
@@ -36,17 +36,22 @@ def etchy(budget=480):
                 coins.append(m)
     except Exception as e:  # noqa: BLE001
         print('etchy history', str(e)[:100])
-    for q in ('sort=volume&limit=1000', 'sort=mcap&limit=1000', 'sort=volume&limit=200&offset=150', 'sort=volume&limit=200&offset=300', 'sort=volume&limit=200&page=2',
-              'sort=trades&limit=1000', 'sort=graduated&limit=1000', 'sort=new&limit=200', 'sort=volume7d&limit=1000', 'sort=volumeAll&limit=1000', 'graduated=true&limit=1000'):
-        try:
-            got = collect.get('https://api.etchy.fun/api/coins?' + q, tries=1)['coins']
+    for sort in ('volume', 'mcap', 'trades'):
+        off = 0
+        while off < 6000:  # the list gives 100 a call and honours offset
+            try:
+                got = collect.get(f'https://api.etchy.fun/api/coins?sort={sort}&limit=100&offset={off}', tries=2)['coins']
+            except Exception as e:  # noqa: BLE001
+                print('etchy list', sort, off, str(e)[:100])
+                break
             new = [c['mint'] for c in got if c['mint'] not in seen]
-            print('etchy list', q, len(got), 'returned,', len(new), 'new')
             for m in new:
                 seen.add(m)
                 coins.append(m)
-        except Exception as e:  # noqa: BLE001
-            print('etchy list', q, str(e)[:100])
+            off += 100
+            if len(got) < 100 or (sort != 'volume' and not new):
+                break
+        print('etchy list', sort, 'to offset', off, '->', len(coins), 'coins')
     days, read, t0, now = {}, 0, time.time(), time.time()
     last24 = 0.0
     for m in coins:
