@@ -339,8 +339,95 @@ function gOwnToken(D) {
 <div style="display:flex;align-items:flex-end;gap:24px"><div style="font-size:13px;line-height:1.45;color:#8E8E96;flex:1 1 0;min-width:0">${ft}</div><div style="font-size:15px;font-weight:700;color:#D4D4D8;white-space:nowrap;flex:none">@navi9000x</div></div></div>`;
 }
 
+// ---------- Market cap vs annualized revenue (scatter) ----------
+function gScatter(D) {
+  const {P, W, e, win, mcapTime} = common(D);
+  const pts = P.filter(p => p.rev7 > 0 && p.mcap > 0).map(p => ({p, x: p.rev7 * 52, y: p.mcap}));
+  const sum14 = p => { const s = new Date(W.end + 'T00:00:00Z'); s.setUTCDate(s.getUTCDate() - 13); const a = s.toISOString().slice(0, 10);
+    const all = p.daily || [], r = all.filter(r => r.d >= a && r.d <= W.end); return all.length && all[0].d <= a && r.length >= 12 ? r.reduce((t, r) => t + r.usd, 0) : null; };
+  const m14 = p => { const v = sum14(p); return v ? p.mcap / (v * 26) : null; };
+  const X = 1000, Y = 640, L = 86, Rm = 24, T = 18, B = 62;
+  const lg = Math.log10, pad = 0.28;
+  const x0 = lg(Math.min(...pts.map(q => q.x))) - pad, x1 = lg(Math.max(...pts.map(q => q.x))) + pad + 0.1;
+  const y0 = lg(Math.min(...pts.map(q => q.y), ...pts.map(q => q.x))) - pad, y1 = lg(Math.max(...pts.map(q => q.y))) + pad;
+  const sx = v => L + (lg(v) - x0) / (x1 - x0) * (X - L - Rm), sy = v => Y - B - (lg(v) - y0) / (y1 - y0) * (Y - T - B);
+  const lab = v => v >= 1e9 ? `$${+(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${+(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}K`;
+  const ticks = (a, b) => { const o = []; for (let k = Math.floor(a); k <= Math.ceil(b); k++) for (const m of [1, 2, 5]) { const v = m * 10 ** k; if (lg(v) >= a + 0.02 && lg(v) <= b - 0.02) o.push(v); } return o; };
+  const svg = [`<svg viewBox="0 0 ${X} ${Y}" style="width:100%;height:100%;display:block" role="img" aria-label="Market cap against annualized revenue">`,
+    `<defs><clipPath id="sc-clip"><rect x="${L}" y="${T}" width="${X - L - Rm}" height="${Y - T - B}"/></clipPath></defs>`];
+  for (const v of ticks(x0, x1)) svg.push(`<line x1="${sx(v)}" x2="${sx(v)}" y1="${T}" y2="${Y - B}" stroke="#33291F"/><text x="${sx(v)}" y="${Y - B + 24}" text-anchor="middle" font-size="15" fill="#B8ADA3">${lab(v)}</text>`);
+  for (const v of ticks(y0, y1)) svg.push(`<line x1="${L}" x2="${X - Rm}" y1="${sy(v)}" y2="${sy(v)}" stroke="#33291F"/><text x="${L - 12}" y="${sy(v) + 5}" text-anchor="end" font-size="15" fill="#B8ADA3">${lab(v)}</text>`);
+  const xa = 10 ** x0, xb = 10 ** x1, ang = -Math.atan2((Y - T - B) / (y1 - y0), (X - L - Rm) / (x1 - x0)) * 180 / Math.PI;
+  svg.push(`<g clip-path="url(#sc-clip)"><polygon points="${sx(xa)},${sy(xa)} ${sx(xb)},${sy(xb)} ${sx(xb)},${Y - B} ${sx(xa)},${Y - B}" fill="rgba(247,147,26,.10)"/>`);
+  const maxM = Math.max(...pts.map(q => q.y / q.x));
+  for (const k of [1, 3, 10, 30].filter(k => k === 1 || k < maxM * 1.6)) {
+    const one = k === 1;
+    svg.push(`<line x1="${sx(xa)}" y1="${sy(xa * k)}" x2="${sx(xb)}" y2="${sy(xb * k)}" stroke="${one ? '#F7931A' : '#6B6058'}" stroke-width="${one ? 2 : 1.4}" stroke-dasharray="8 7"/>`);
+    // label sits on the line, as far right as stays inside the plot
+    const lx = one ? Math.min(x1 - 0.42, y1 - 0.16) : Math.max(x0 + 0.22, y0 - lg(k) + 0.22), px = sx(10 ** lx), py = sy(10 ** lx * k);
+    svg.push(`<text transform="translate(${px},${py - 8}) rotate(${ang})" text-anchor="middle" font-size="${one ? 15 : 14}" font-weight="700" fill="${one ? '#FFB257' : '#8E8178'}">${one ? '1x: market cap = 1 year of revenue' : k + 'x'}</text>`);
+  }
+  svg.push('</g>');
+  if (pts.some(q => q.y < q.x)) svg.push(`<text x="${X - Rm - 14}" y="${Y - B - 16}" text-anchor="end" font-size="15" font-weight="700" letter-spacing="1.5" fill="#F7931A">CHEAPER THAN 1X</text>`);
+  // points, with labels kept off each other
+  const placed = [];
+  const draw = pts.slice().sort((a, b) => (a.p.id === e.id) - (b.p.id === e.id));
+  for (const q of draw) {
+    const lead = q.p.id === e.id, r = lead ? 34 : 26, cx = sx(q.x), cy = sy(q.y);
+    const name = q.p.name, mtxt = (q.y / q.x).toFixed(2) + 'x', fs = lead ? 26 : 21;
+    const wid = (name.length + mtxt.length + 1) * fs * 0.6;
+    let right = cx + r + 12 + wid < X - Rm, ly = cy + fs * 0.34;
+    const box = () => ({a: right ? cx + r + 8 : cx - r - 8 - wid, b: right ? cx + r + 12 + wid : cx - r - 8, t: ly - fs, u: ly + 6});
+    const hit = () => placed.some(o => { const bx = box(); return bx.a < o.b && bx.b > o.a && bx.t < o.u && bx.u > o.t; });
+    for (const dy of [0, -r, r, -2 * r, 2 * r]) { ly = cy + fs * 0.34 + dy; if (!hit()) break; right = !right; if (!hit() && box().a > L && box().b < X - Rm) break; right = !right; }
+    placed.push(box(), {a: cx - r, b: cx + r, t: cy - r, u: cy + r});
+    q.draw = `<circle cx="${cx}" cy="${cy}" r="${r + 4}" fill="#15110E" stroke="${q.p.color}" stroke-width="${lead ? 4 : 3}"/>` +
+      `<clipPath id="sc-${q.p.id}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath><image href="${esc(q.p.logo)}" x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" preserveAspectRatio="xMidYMid slice" clip-path="url(#sc-${q.p.id})"/>` +
+      `<text x="${right ? cx + r + 12 : cx - r - 12}" y="${ly}" text-anchor="${right ? 'start' : 'end'}" font-size="${fs}" font-weight="700" paint-order="stroke" stroke="#15110E" stroke-width="5"><tspan fill="${q.p.color}">${esc(name)}</tspan><tspan fill="#FFF"> ${mtxt}</tspan></text>`;
+  }
+  draw.forEach(q => svg.push(q.draw));
+  svg.push(`<text x="${(L + X - Rm) / 2}" y="${Y - 8}" text-anchor="middle" font-size="16" font-weight="600" fill="#E8E0D8">Annualized revenue (last 7 days x 52)</text>`,
+    `<text transform="translate(20,${(T + Y - B) / 2}) rotate(-90)" text-anchor="middle" font-size="16" font-weight="600" fill="#E8E0D8">Market cap</text></svg>`);
+  // right column
+  const rows = P.slice().sort((a, b) => (a.multiple ?? 1e9) - (b.multiple ?? 1e9));
+  const f2 = v => v == null ? 'n/a' : v.toFixed(2) + 'x';
+  const cols = 'grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr))';
+  const tight = rows.length > 5;
+  const trs = rows.map(p => { const lead = p.id === e.id; return `<div style="display:grid;${cols};align-items:center;padding:${tight ? 5 : 9}px 0;border-top:1px solid #3A2E25;font-size:${tight ? 18 : 20}px;font-weight:${lead ? 700 : 500}">
+<div style="color:${p.color};font-weight:700">${esc(p.name)}</div><div style="text-align:right;color:${lead ? '#FFB257' : '#FFF'}">${f2(p.multiple)}</div><div style="text-align:right;color:${lead ? '#FFB257' : '#D6CCC2'}">${f2(m14(p))}</div><div style="text-align:right;color:${lead ? '#FFB257' : '#D6CCC2'}">${f2(p.multipleEx)}</div></div>`; }).join('');
+  const mRank = rows.findIndex(p => p.id === e.id) + 1;
+  const ord = n => n === 1 ? 'Lowest' : n === rows.length ? 'Highest' : `#${n} lowest`;
+  const table = `<div style="${CARD}padding:20px 24px 14px"><div style="font-size:13.5px;font-weight:700;letter-spacing:.13em;color:#B8ADA3">MCAP / ANNUAL REVENUE, BY PACE</div>
+<div style="display:grid;${cols};padding:8px 0 5px;font-size:12px;font-weight:600;letter-spacing:.1em;color:#9C9188"><div></div><div style="text-align:right">7D</div><div style="text-align:right">14D</div><div style="text-align:right">W/O TOKEN</div></div>${trs}
+<div style="font-size:14.5px;color:#B8ADA3;padding-top:9px;border-top:1px solid #3A2E25">${esc(e.name)}: ${ord(mRank).toLowerCase()} multiple of the ${NUM[rows.length] || rows.length} on the 7-day pace.</div></div>`;
+  const rRank = P.slice().sort((a, b) => b.rev7 - a.rev7).findIndex(p => p.id === e.id) + 1;
+  const byCap = P.slice().sort((a, b) => a.mcap - b.mcap), cRank = byCap.findIndex(p => p.id === e.id) + 1;
+  const capTxt = cRank === 1 ? 'smallest' : cRank === P.length ? 'largest' : `#${P.length - cRank + 1}`;
+  const top = P.slice().sort((a, b) => b.rev7 - a.rev7).find(p => p.id !== e.id);
+  const hero = `<div style="${CARD}padding:20px 24px;flex:1 1 auto;display:flex;flex-direction:column;justify-content:center;gap:8px">
+<div style="font-size:13.5px;font-weight:700;letter-spacing:.13em;color:#B8ADA3">LAST 7 DAYS</div>
+<div style="font-size:38px;line-height:1.08;font-weight:800"><span style="color:${ACC}">#${rRank}</span> in revenue, <span style="color:${ACC}">${capTxt}</span> mcap</div>
+<div style="font-size:16px;line-height:1.4;color:#D6CCC2">${fK(e.rev7)} earned at a ${fM(e.mcap)} market cap. ${esc(top.name)}: ${fK(top.rev7)} at ${fM(top.mcap)}.</div></div>`;
+  const tile = (labl, big, sub) => `<div style="flex:1 1 0;min-width:0;padding:0 14px;border-left:1px solid #3A2E25"><div style="font-size:12px;font-weight:700;letter-spacing:.12em;color:#B8ADA3">${labl}</div><div style="font-size:32px;font-weight:800;color:${ACC};margin:4px 0 3px;white-space:nowrap">${big}</div><div style="font-size:13.5px;line-height:1.35;color:#B8ADA3">${sub}</div></div>`;
+  const ts = e.tokenShare;
+  const tiles = `<div style="${CARD}padding:18px 10px;display:flex"><div style="margin-left:-1px;display:flex;flex:1 1 auto">${[
+    e.burn && e.burn.share != null ? tile('BURNED', pct(e.burn.share), `of all $${esc(e.ticker)}, bought back with revenue`) : '',
+    e.rev30 != null ? tile('30-DAY REVENUE', e.rev30 >= 1e6 ? '$' + (e.rev30 / 1e6).toFixed(2) + 'M' : '$' + Math.round(e.rev30 / 1e3) + 'K', `${(e.rev30 / e.mcap * 100).toFixed(1)}% of today's market cap`) : '',
+    ts && ts.pct != null ? tile('OWN TOKEN', pct(ts.pct, 0), `of 7-day revenue came from $${esc(e.ticker)} trading${ts.exact ? '' : ' (est.)'}`) : ''].join('')}</div></div>`;
+  const ft = `Revenue = each platform's own share of fees, before buybacks and burns. Window ${win} (UTC); 14D = last 14 days x 26; W/O TOKEN = 7-day pace without own-token trading. Both axes are log scale. Sources: ${srcText(P).replace(' Multiples exclude own-token trading.', '')} Market caps: CoinGecko circulating, ${mcapTime}. Live data: navi9000x.github.io/launchpad-stats`;
+  return `<div style="${bg(1600, 900)}padding:30px 46px 20px;gap:16px">
+<div><div style="font-size:15px;font-weight:700;letter-spacing:.2em;color:${ACC}">7-DAY REVENUE PACE, ${win.replace(/, \d{4}$/, '').toUpperCase()}</div>
+<div style="display:flex;align-items:center;gap:16px;margin-top:6px">${img(e, 50, 12)}<div style="font-size:44px;font-weight:800;letter-spacing:-.01em">Annualized revenue launchpad valuations</div></div>
+<div style="font-size:17px;color:#B8ADA3;margin-top:6px">Every launchpad plotted by market cap against annualized revenue. Below the 1x line = market cap smaller than a year of revenue.</div></div>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 500px;gap:20px;flex:1 1 auto;min-height:0">
+<div style="${CARD}padding:14px 14px 8px;min-height:0">${svg.join('')}</div>
+<div style="display:flex;flex-direction:column;gap:14px;min-height:0">${table}${hero}${tiles}</div></div>
+${foot(ft)}</div>`;
+}
+
 const GRAPHICS = [
   {id: 'valuation', title: 'Revenue vs valuation', file: () => `${focusName()} revenue vs valuation`, w: 1600, h: 900, fn: gValuation},
+  {id: 'scatter', title: 'Market cap vs annualized revenue', file: () => 'Launchpad valuations vs annualized revenue', w: 1600, h: 900, fn: gScatter},
   {id: 'daily', title: 'Daily fee revenue, all pads', file: () => 'Launchpad fee revenue', w: 1672, h: 941, fn: gDaily},
   {id: 'per1m', title: 'Revenue per $1M of market cap', file: () => 'Revenue per 1M market cap', w: 1600, h: 900, fn: gPer1m},
   {id: 'owntoken', title: 'Own-token share and multiples', file: () => 'Launchpad own-token share and multiples', w: 1600, h: 900, fn: gOwnToken},

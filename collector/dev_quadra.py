@@ -515,6 +515,25 @@ def mcap_block(out, notes):
         out['checks'].append({'check': 'Market cap', 'status': 'warn', 'detail': 'Only one market cap source answered.' if mc and mc.get('usd') else 'No market cap source answered.'})
 
 
+DAYS = os.path.join(ROOT, 'site', 'data', 'dev_quadra_days.json')
+
+
+def load_days():
+    try:
+        with open(DAYS) as f:
+            return json.load(f).get('days') or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def save_days(hist, new):
+    out = dict(hist)
+    for d, r in new.items():
+        out[d] = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in r.items()}
+    with open(DAYS, 'w') as f:
+        json.dump({'note': 'Quadra revenue per UTC day, kept here because the revenue API widens its bars as its history grows', 'days': dict(sorted(out.items()))}, f, separators=(',', ':'))
+
+
 def build_from_site(now):
     """Quadra's own revenue API (the data behind quadracomputer.xyz/revenue): per-pool daily bars, already in USD
     at each hour's price. Quadra's share of a fee: 100% on $QUADRA's own pool (40% is burned, 60% kept),
@@ -528,21 +547,82 @@ def build_from_site(now):
         raise RuntimeError(f"quadra api: {j.get('error') or 'no pools'}")
     coins = {x['token'].lower(): x for x in c.get('coins') or []}
     today, errors, notes = now.date(), [], []
-    days = {}
-    for p in j['pools']:
-        t = p['token'].lower()
-        share = 1.0 if t == QUADRA else (SHARE_REFERRED if (coins.get(t) or {}).get('referrer') else SHARE)
-        for b in p.get('bars') or []:
-            d = hk.day(j['start'] + b[0] * j['bar'])
-            r = days.setdefault(d, {'d': d, 'trades': 0, 'volumeUsd': 0.0, 'feesUsd': 0.0, 'revenueUsd': 0.0, 'ownTokenUsd': 0.0, 'unpriced': [], 'estimate': False})
-            r['trades'] += b[1]
-            r['volumeUsd'] += b[4][0]
-            r['feesUsd'] += b[4][1]
-            r['revenueUsd'] += b[4][1] * share
-            if t == QUADRA:
-                r['ownTokenUsd'] += b[4][1]
-            if b[2] and not b[4][0] and p.get('quoteSymbol') not in r['unpriced']:
-                r['unpriced'].append(p.get('quoteSymbol') or '?')
+    def blank(d):
+        return {'d': d, 'trades': 0, 'volumeUsd': 0.0, 'feesUsd': 0.0, 'revenueUsd': 0.0, 'ownTokenUsd': 0.0, 'unpriced': [], 'estimate': False}
+
+    def by_bar(src):
+        """{bar start time: totals} for one API answer."""
+        o = {}
+        for p in src.get('pools') or []:
+            t = p['token'].lower()
+            share = 1.0 if t == QUADRA else (SHARE_REFERRED if (coins.get(t) or {}).get('referrer') else SHARE)
+            for b in p.get('bars') or []:
+                r = o.setdefault(src['start'] + b[0] * src['bar'], blank(None))
+                r['trades'] += b[1]
+                r['volumeUsd'] += b[4][0]
+                r['feesUsd'] += b[4][1]
+                r['revenueUsd'] += b[4][1] * share
+                if t == QUADRA:
+                    r['ownTokenUsd'] += b[4][1]
+                if b[2] and not b[4][0] and p.get('quoteSymbol') not in r['unpriced']:
+                    r['unpriced'].append(p.get('quoteSymbol') or '?')
+        return o
+
+    def add(r, x, f=1.0):
+        for k in ('volumeUsd', 'feesUsd', 'revenueUsd', 'ownTokenUsd'):
+            r[k] += x[k] * f
+        r['trades'] += round(x['trades'] * f)
+        r['unpriced'] = sorted(set(r['unpriced']) | set(x['unpriced']))
+
+    # The "all" range widens its bars as the history grows (one day, then two). A bar wider than a day cannot be
+    # read as a day, so days come from, in order: a range whose bars are a day or finer, the days saved from
+    # earlier runs, and only then a wide bar split evenly across its days (marked as an estimate).
+    hist = load_days()
+    sources = [('all', j)]
+    if (j.get('bar') or 0) > 86400:
+        for rng in ('90d', '30d', '14d'):
+            try:
+                x = collect.get(SITE + f'/pools?range={rng}', headers=h)
+                if x.get('pools') and x.get('bar'):
+                    sources.append((rng, x))
+            except Exception as e:  # noqa: BLE001
+                notes.append(f'range {rng}: {str(e)[:80]}')
+        sources.append(('7d', d7))
+    notes.append('bar sizes: ' + ', '.join(f"{n} {x.get('bar')}s" for n, x in sources))
+    days, fine = {}, set()
+    for n, x in sorted([s for s in sources if s[1].get('bar') and s[1]['bar'] <= 86400 and s[1].get('start') is not None], key=lambda s: s[1]['start']):
+        part = {}
+        for ts, r in by_bar(x).items():
+            add(part.setdefault(hk.day(ts), blank(hk.day(ts))), r)
+        first = hk.day(x['start'])
+        for d, r in part.items():
+            if d == first and x['start'] % 86400 and n != 'all':
+                continue          # the range starts partway through this day
+            if d not in fine:
+                days[d] = r
+                fine.add(d)
+    for d, r in hist.items():
+        if d not in days and d < today.isoformat():
+            days[d] = dict(blank(d), **r)
+    split = 0
+    if (j.get('bar') or 0) > 86400:
+        for ts, r in by_bar(j).items():
+            span = [hk.day(ts + k * 86400) for k in range(max(1, round(j['bar'] / 86400)))]
+            span = [d for d in span if d <= today.isoformat()]
+            known = [d for d in span if d in days]
+            if known or not span:
+                continue
+            for d in span:
+                x = days.setdefault(d, blank(d))
+                add(x, r, 1 / len(span))
+                x['estimate'] = True
+                split += 1
+    elif j.get('bar'):
+        for ts, r in by_bar(j).items():
+            d = hk.day(ts)
+            if d not in fine:
+                add(days.setdefault(d, blank(d)), r)
+    save_days(hist, {d: r for d, r in days.items() if d < today.isoformat() and not r['estimate']})
     daily = [dict(r, **{k: round(r[k], 2) for k in ('volumeUsd', 'feesUsd', 'revenueUsd', 'ownTokenUsd')}) for _, r in sorted(days.items())]
     out = {'generatedAt': dt.datetime.now(UTC).isoformat(), 'pad': 'quadra', 'name': 'Quadra', 'chain': 'Base', 'errors': errors, 'notes': notes,
            'source': 'quadracomputer.xyz/api/launchpad (the data behind quadracomputer.xyz/revenue)', 'scanComplete': True, 'coveredFrom': daily[0]['d'] if daily else None,
@@ -563,6 +643,11 @@ def build_from_site(now):
     behind = max(j.get('behind') or 0, c.get('behind') or 0)
     out['checks'].append({'check': 'Quadra indexer', 'status': 'ok' if behind < 600 and not j.get('unread') else 'warn',
                           'detail': f"{behind} blocks behind Base, {j.get('unread') or 0} pools unread, {len(j['pools'])} pools, {out['tradesIndexed']:,} trades."})
+    est = [r['d'] for r in daily if r['estimate']]
+    if (j.get('bar') or 0) > 86400:
+        out['checks'].append({'check': 'Daily figures', 'status': 'warn' if est else 'ok',
+                              'detail': (f"Quadra's all-time data now comes in {j['bar'] // 86400}-day bars. {len(est)} days had no daily figure and are an even split of a wider bar: {', '.join(est[-6:])}."
+                                         if est else f"Quadra's all-time data now comes in {j['bar'] // 86400}-day bars; every day shown comes from daily or hourly bars, or from the days saved on earlier runs.")})
     out['checks'].append({'check': 'Revenue mix', 'status': 'info', 'detail': f"Last 7 days: ${w['revenueUsd']:,.0f} to Quadra, of which ${w['ownTokenUsd']:,.0f} ({out['ownTokenPct7']}%) is the fee on trades of $QUADRA itself "
                           f"and ${w['launchpadOnlyUsd']:,.0f} is its cut of other coins' fees."})
     mcap_block(out, notes)
